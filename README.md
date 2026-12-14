@@ -7,9 +7,17 @@
 **Question.** Is parent-reported production on the MacArthur-Bates CDI more reliable
 than parent-reported comprehension?
 
-**Answer in one line.** It depends on age: production is the more stable score from
-about 18 months; before about 15 months comprehension is. Internal consistency is at
-ceiling (~.99) for both. See `report.html` (render `report.qmd`).
+**Answer in one line.** Not in these data. Both scores are at ceiling on internal
+consistency (~.99 among same-age children). On independently completed repeat forms,
+comprehension is at least as stable as production from 8 to about 18 months; after
+that there are no usable comprehension retest data. See `report.html` (render
+`report.qmd`).
+
+**Watch out for updated forms.** In four longitudinal datasets (Smith WS x2, Floccia
+longitudinal Oxford CDI, Tsuji Japanese WG) the second form appears to be an update of
+the first (words are almost never lost between occasions), so correlations between
+occasions are not retest reliabilities. `classify_retest_datasets()` in
+`R/functions.R` detects this; the report's main results exclude those datasets.
 
 ## Layout
 
@@ -48,5 +56,6 @@ versions, so nothing here should be joined to another version by `child_id`.
 - Exclusions: out-of-range ages, recorded health conditions, datasets with corrupt
   item data (automatic rule), incomplete forms; the Edgin (Down syndrome study)
   datasets are dropped in full.
-- Retest correlations use within-age normal scores; zero-interval reliability is
-  extrapolated with r(gap) = r0 * phi^gap where enough intervals exist.
+- Retest correlations use within-age normal scores, on independently completed forms
+  only; zero-interval reliability is extrapolated with r(gap) = r0 * phi^gap where
+  enough intervals exist.

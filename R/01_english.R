@@ -101,7 +101,7 @@ irt_matched <- bind_rows(irt_matched, irt_matched_n)
 # ---- 3. scores per administration (for retest) --------------------------------
 say("retest")
 score_tbl <- function(ad, cols) {
-  out <- ad %>% select(data_id, child_id, age, dataset, date_of_test)
+  out <- ad %>% select(data_id, child_id, age, dataset, date_of_test) %>% mutate(row = row_number())
   for (nm in names(cols)) { out[[nm]] <- cols[[nm]]; out[[paste0("z_", nm)]] <- normal_scores(cols[[nm]], ad$age) }
   out
 }
@@ -112,9 +112,17 @@ wg_scores <- score_tbl(wg$admins, list(
 ws_scores <- score_tbl(ws$admins, list(
   prod_sum = rowSums(ws$P), prod_rasch = fits[["WS production Rasch"]]$theta, prod_2pl = fits[["WS production 2PL"]]$theta,
   prod_sum_notwg = rowSums(ws$P[, !(ws$items$item_definition %in% shared)])))   # WS items that are not on WG
+wg_pairs <- retest_pairs(wg_scores)
+ws_pairs <- retest_pairs(ws_scores) %>% mutate(days = as.numeric(date_of_test2 - date_of_test1))
+
+# Which longitudinal datasets re-administered a blank form, and which had the
+# parent update the previous one? Only the former give test-retest reliability.
+form_types <- bind_rows(
+  classify_retest_datasets(wg_pairs, wg$U) %>% mutate(form = "WG", checked_on = "comprehension"),
+  classify_retest_datasets(ws_pairs, ws$P) %>% mutate(form = "WS", checked_on = "production"))
+updated <- form_types$dataset[form_types$forms == "updated"]
 
 # 3a. WG test-retest: comprehension vs production on the same children and occasions.
-wg_pairs <- retest_pairs(wg_scores)
 score_types <- c(sum = "sum", rasch = "rasch", `2pl` = "2pl")
 wg_stat <- function(p) {
   out <- c()
@@ -123,70 +131,74 @@ wg_stat <- function(p) {
     rp <- cor(p[[paste0("z_prod_", st, "1")]], p[[paste0("z_prod_", st, "2")]])
     out <- c(out, setNames(c(rc, rp, rc - rp), paste0(c("comp_", "prod_", "diff_"), st)))
   }
-  c(out, comp_spearman = cor(p$comp_sum1, p$comp_sum2, method = "spearman"),
-    prod_spearman = cor(p$prod_sum1, p$prod_sum2, method = "spearman"))
+  rcs <- cor(p$comp_sum1, p$comp_sum2, method = "spearman"); rps <- cor(p$prod_sum1, p$prod_sum2, method = "spearman")
+  c(out, comp_spearman = rcs, prod_spearman = rps, diff_spearman = rcs - rps)
 }
 thal_wg <- wg_pairs %>% filter(dataset1 == "Thal", gap %in% 2:4)
-other_wg <- wg_pairs %>% filter(dataset1 != "Thal", gap >= 1, gap <= 6)
-wg_retest <- bind_rows(
-  summarise_boot(thal_wg, wg_stat, "Thal cohort, 13 -> 16 months"),
-  summarise_boot(other_wg, wg_stat, "Other WG datasets, gaps 1-6 months"))
-wg_retest_desc <- bind_rows(
-  thal_wg %>% summarise(sample = "Thal cohort, 13 -> 16 months", age1 = median(age1), age2 = median(age2),
-                         prod_zero_t1 = mean(prod_sum1 == 0), prod_median_t1 = median(prod_sum1), comp_median_t1 = median(comp_sum1),
-                         prod_median_t2 = median(prod_sum2), comp_median_t2 = median(comp_sum2)),
-  other_wg %>% summarise(sample = "Other WG datasets, gaps 1-6 months", age1 = median(age1), age2 = median(age2),
-                          prod_zero_t1 = mean(prod_sum1 == 0), prod_median_t1 = median(prod_sum1), comp_median_t1 = median(comp_sum1),
-                          prod_median_t2 = median(prod_sum2), comp_median_t2 = median(comp_sum2)))
+other_wg <- wg_pairs %>% filter(dataset1 != "Thal", !(dataset1 %in% updated), gap >= 1, gap <= 6)
+thal_label <- "Thal cohort, 13 -> 16 months"; other_label <- "Other WG datasets, gaps 1-6 months"
+wg_retest <- bind_rows(summarise_boot(thal_wg, wg_stat, thal_label), summarise_boot(other_wg, wg_stat, other_label))
+desc <- function(p, label) p %>% summarise(
+  sample = label, age1 = median(age1), age2 = median(age2), prod_zero_t1 = mean(prod_sum1 == 0), prod_le5_t1 = mean(prod_sum1 <= 5),
+  prod_median_t1 = median(prod_sum1), comp_median_t1 = median(comp_sum1), prod_mean_t1 = mean(prod_sum1), comp_mean_t1 = mean(comp_sum1),
+  prod_median_t2 = median(prod_sum2), comp_median_t2 = median(comp_sum2), median_days = median(as.numeric(date_of_test2 - date_of_test1), na.rm = TRUE))
+wg_retest_desc <- bind_rows(desc(thal_wg, thal_label), desc(other_wg, other_label))
 wg_retest_datasets <- count(other_wg, dataset1, name = "pairs")
 
-# 3b. Same child, same age, both forms (Thal at 16 months): alternate-forms
-# reliability of production with no time gap, and with non-overlapping items.
+# Is comprehension's higher stability only because it is a bigger count? Score
+# comprehension on random item subsets sized so that its mean count at 13 months
+# equals production's, and compare rank-order stability (Spearman, raw scores).
+k_match <- round(ncol(wg$U) * mean(thal_wg$prod_sum1) / mean(thal_wg$comp_sum1))
+subsets <- replicate(50, sample(ncol(wg$U), k_match))
+S1 <- apply(subsets, 2, function(j) rowSums(wg$U[thal_wg$row1, j])); S2 <- apply(subsets, 2, function(j) rowSums(wg$U[thal_wg$row2, j]))
+thal_wg$i <- seq_len(nrow(thal_wg))
+matched_stat <- function(p) {
+  rc <- mean(vapply(seq_len(ncol(S1)), function(j) cor(S1[p$i, j], S2[p$i, j], method = "spearman"), numeric(1)))
+  rp <- cor(p$prod_sum1, p$prod_sum2, method = "spearman")
+  c(comp_matched = rc, prod = rp, diff_matched = rc - rp, mean_count_comp_matched = mean(S1[p$i, ]), mean_count_prod = mean(p$prod_sum1))
+}
+wg_matched <- summarise_boot(thal_wg, matched_stat, thal_label, 500) %>% mutate(k_match = k_match)
+
+# 3b. Same child, same age, both forms (Thal at 16 months): production reported
+# twice with (almost) no time gap.
 alt <- inner_join(wg_scores %>% filter(dataset == "Thal"), ws_scores %>% filter(dataset == "Thal"),
                   by = c("child_id", "age"), suffix = c("_wg", "_ws")) %>%
   mutate(days = abs(as.numeric(date_of_test_ws - date_of_test_wg)))
 alt_stat <- function(p) c(
   prod_wg_vs_ws = cor(p$prod_sum_wg, p$prod_sum_ws),
-  prod_wg_vs_ws_other_items = cor(p$prod_sum_wg, p$prod_sum_notwg),
+  prod_wg_vs_ws_spearman = cor(p$prod_sum_wg, p$prod_sum_ws, method = "spearman"),
   prod_wg_vs_ws_other_items_spearman = cor(p$prod_sum_wg, p$prod_sum_notwg, method = "spearman"),
   comp_wg_vs_prod_ws = cor(p$comp_sum, p$prod_sum_ws),
   comp_wg_vs_prod_wg = cor(p$comp_sum, p$prod_sum_wg))
 alt_forms <- summarise_boot(alt, alt_stat, "Thal cohort, WG and WS at the same age")
+alt_days <- c(n = nrow(alt), same_day = mean(alt$days == 0, na.rm = TRUE), within_week = mean(alt$days <= 7, na.rm = TRUE), median_age = median(alt$age))
 # Were the two forms filled in independently? Item-level agreement on the shared words.
-A <- wg$P[match(alt$data_id_wg, wg$admins$data_id), match(shared, wg$items$item_definition)]
-B <- ws$P[match(alt$data_id_ws, ws$admins$data_id), match(shared, ws$items$item_definition)]
+A <- wg$P[alt$row_wg, match(shared, wg$items$item_definition)]
+B <- ws$P[alt$row_ws, match(shared, ws$items$item_definition)]
 alt_items <- c(agreement = mean(A == B), kappa = kappa2(A, B), identical_children = mean(rowSums(A != B) == 0),
                median_items_differing = median(rowSums(A != B)), wg_only = mean(A & !B), ws_only = mean(!A & B))
-alt_days <- c(n = nrow(alt), same_day = mean(alt$days == 0, na.rm = TRUE), within_week = mean(alt$days <= 7, na.rm = TRUE), median_age = median(alt$age))
 
-# 3c. WS production: retest correlation as a function of the interval.
-ws_pairs <- retest_pairs(ws_scores) %>%
-  mutate(days = as.numeric(date_of_test2 - date_of_test1))
+# 3c. WS production: retest correlation as a function of the interval, on
+# independently completed forms (main) and with updated forms included (for contrast).
 same_day <- ws_pairs %>% filter(gap == 0, !is.na(days), days == 0)
 same_day_summary <- c(n = nrow(same_day), identical_scores = mean(same_day$prod_sum1 == same_day$prod_sum2),
                       r = if (nrow(same_day) > 5) cor(same_day$prod_sum1, same_day$prod_sum2) else NA,
                       across_datasets = mean(same_day$dataset1 != same_day$dataset2))
-same_day_datasets <- count(same_day, dataset1, dataset2)
-ws_pairs <- ws_pairs %>% filter(is.na(days) | days > 0, gap <= 14)
+ws_pairs <- ws_pairs %>% filter(gap >= 1, gap <= 14)
+ws_ind <- ws_pairs %>% filter(!(dataset1 %in% updated))
 curve_stat <- function(v) function(p) {
   bg <- retest_by_gap(p, paste0("z_", v, "1"), paste0("z_", v, "2"))
-  c(fit_retest_curve(bg), setNames(bg$r[match(0:14, bg$gap)], paste0("r_gap", 0:14)))
+  c(fit_retest_curve(bg), setNames(bg$r[match(1:14, bg$gap)], paste0("r_gap", 1:14)))
 }
-ws_curve <- bind_rows(lapply(c("prod_sum", "prod_rasch", "prod_2pl"), function(v)
-  summarise_boot(ws_pairs, curve_stat(v), "WS production, all pairs") %>% mutate(score = v)),
-  summarise_boot(ws_pairs %>% filter(age1 <= 20), curve_stat("prod_sum"), "WS production, first test at 16-20 months") %>% mutate(score = "prod_sum"))
-# Sensitivity: monolingual-sample datasets only.
-mono <- ws_pairs %>% filter(!grepl("Bilingual", dataset1))
-ws_curve <- bind_rows(ws_curve, summarise_boot(mono, curve_stat("prod_sum"), "WS production, excluding bilingual samples") %>% mutate(score = "prod_sum"))
-# Retest at a ~3-month interval (2-4 months) by age at first test, for comparison with WG at 13 -> 16 months.
-age_stat <- function(p) {
-  p <- p[p$gap %in% 2:4, ]; b <- cut(p$age1, c(15, 18, 22, 26, 36), labels = c("16-18", "19-22", "23-26", "27+"))
-  out <- vapply(levels(b), function(l) if (sum(b == l, na.rm = TRUE) >= 30) cor(p$z_prod_sum1[which(b == l)], p$z_prod_sum2[which(b == l)]) else NA_real_, numeric(1))
-  c(out, setNames(as.numeric(table(b)), paste0("n_", levels(b))))
-}
-ws_by_age <- bind_rows(summarise_boot(ws_pairs, age_stat, "all pairs"), summarise_boot(mono, age_stat, "excluding bilingual samples"))
-ws_gap_n <- count(ws_pairs, gap, name = "n_pairs")
-ws_pairs_datasets <- count(ws_pairs, dataset1, name = "pairs")
+ind_label <- "WS production, independently completed forms"
+ws_curve <- bind_rows(
+  summarise_boot(ws_ind, curve_stat("prod_sum"), ind_label) %>% mutate(score = "prod_sum"),
+  summarise_boot(ws_ind, curve_stat("prod_rasch"), ind_label) %>% mutate(score = "prod_rasch"),
+  summarise_boot(ws_ind %>% filter(!grepl("Bilingual", dataset1)), curve_stat("prod_sum"), "WS production, independent forms, excluding bilingual samples") %>% mutate(score = "prod_sum"),
+  summarise_boot(ws_pairs %>% filter(dataset1 %in% updated), curve_stat("prod_sum"), "WS production, updated forms only") %>% mutate(score = "prod_sum"))
+ws_gap_n <- ws_pairs %>% mutate(forms = ifelse(dataset1 %in% updated, "updated", "independent")) %>% count(forms, gap, name = "n_pairs")
+ws_pairs_datasets <- ws_pairs %>% mutate(forms = ifelse(dataset1 %in% updated, "updated", "independent")) %>%
+  group_by(dataset = dataset1, forms) %>% summarise(pairs = n(), children = n_distinct(child_id), median_gap = median(gap), .groups = "drop")
 
 # 3d. Which 13- and 16-month score predicts production a year later (WS at 28-29 months)?
 late <- ws_scores %>% filter(dataset == "Thal", age >= 27) %>% select(child_id, ws28 = z_prod_sum)
@@ -196,11 +208,12 @@ s16 <- ws_scores %>% filter(dataset == "Thal", age <= 17) %>% select(child_id, w
 pred <- late %>% inner_join(w13, by = "child_id") %>% inner_join(w16, by = "child_id") %>% inner_join(s16, by = "child_id") %>% na.omit()
 r2 <- function(f, d) summary(lm(f, d))$r.squared
 pred_stat <- function(p) c(
-  r_comp13 = cor(p$comp13, p$ws28), r_prod13 = cor(p$prod13, p$ws28),
+  r_comp13 = cor(p$comp13, p$ws28), r_prod13 = cor(p$prod13, p$ws28), diff13 = cor(p$comp13, p$ws28) - cor(p$prod13, p$ws28),
   r_comp16 = cor(p$comp16, p$ws28), r_prod16 = cor(p$prod16, p$ws28), r_ws16 = cor(p$ws16, p$ws28),
   r2_prod13 = r2(ws28 ~ prod13, p), r2_comp13 = r2(ws28 ~ comp13, p), r2_both13 = r2(ws28 ~ prod13 + comp13, p),
+  r2_gain13 = r2(ws28 ~ prod13 + comp13, p) - r2(ws28 ~ prod13, p),
   r2_prod16 = r2(ws28 ~ prod16, p), r2_comp16 = r2(ws28 ~ comp16, p), r2_both16 = r2(ws28 ~ prod16 + comp16, p),
-  r_comp13_prod16 = cor(p$comp13, p$prod16), r_prod13_comp16 = cor(p$prod13, p$comp16),
+  r2_gain16 = r2(ws28 ~ prod16 + comp16, p) - r2(ws28 ~ prod16, p),
   r_comp13_prod13 = cor(p$comp13, p$prod13), r_comp16_prod16 = cor(p$comp16, p$prod16))
 prediction <- summarise_boot(pred, pred_stat, "Thal cohort")
 
@@ -210,8 +223,9 @@ saveRDS(list(
   datasets = bind_rows(count(wg$admins, dataset) %>% mutate(form = "WG"), count(ws$admins, dataset) %>% mutate(form = "WS")),
   n_shared_items = length(shared), n_match = n_match,
   internal = internal, by_age_sum = by_age_sum, irt = irt, by_age_irt = by_age_irt, irt_matched = irt_matched,
-  wg_retest = wg_retest, wg_retest_desc = wg_retest_desc, wg_retest_datasets = wg_retest_datasets,
-  alt_forms = alt_forms, alt_days = alt_days, alt_items = alt_items, same_day_datasets = same_day_datasets, ws_by_age = ws_by_age,
+  form_types = form_types,
+  wg_retest = wg_retest, wg_retest_desc = wg_retest_desc, wg_retest_datasets = wg_retest_datasets, wg_matched = wg_matched,
+  alt_forms = alt_forms, alt_days = alt_days, alt_items = alt_items,
   ws_curve = ws_curve, ws_gap_n = ws_gap_n, ws_pairs_datasets = ws_pairs_datasets, same_day_summary = same_day_summary,
   prediction = prediction, n_prediction = nrow(pred)
 ), "results/english.rds")

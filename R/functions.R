@@ -34,14 +34,16 @@ spearman_brown <- function(r, n = 2) n * r / (1 + (n - 1) * r)
 
 # Split-half reliability: mean over random item splits of the
 # Spearman-Brown-corrected correlation between half scores (within `g`).
-split_half <- function(M, g = NULL, n_splits = 100) {
+# `method = "spearman"` gives a rank-based version, which (unlike the Pearson
+# version) is not dominated by a few high scorers when most children are at floor.
+split_half <- function(M, g = NULL, n_splits = 100, method = "pearson") {
   M <- M + 0
   k <- ncol(M)
   total <- rowSums(M)
   r <- vapply(seq_len(n_splits), function(i) {
     h1 <- rowSums(M[, sample(k, floor(k / 2)), drop = FALSE])
     h2 <- total - h1
-    spearman_brown(cor(center_within(h1, g), center_within(h2, g)))
+    spearman_brown(cor(center_within(h1, g), center_within(h2, g), method = method))
   }, numeric(1))
   mean(r)
 }
@@ -77,7 +79,8 @@ sumscore_reliability_by_age <- function(M, age, min_n = 50) {
     if (sd(s) == 0) return(NULL)
     al <- kr20(Ma)
     tibble(age = a, n = sum(i), mean = mean(s), sd = sd(s), prop_floor = mean(s == 0),
-           alpha = al, sem = sd(s) * sqrt(1 - al))
+           alpha = al, sem = sd(s) * sqrt(1 - al),
+           split_half_rank = split_half(Ma, NULL, 30, method = "spearman"))
   }))
 }
 
@@ -201,9 +204,16 @@ load_instrument <- function(file, common = readRDS("data/_common.rds"), health_i
   }
   keep <- keep & !(ad$dataset %in% bad)
   log <- add_row(log, step = paste0("item data not corrupt", if (length(bad)) paste0(" (dropped: ", paste(bad, collapse = ", "), ")") else ""), n = sum(keep))
+  # Items that were never administered (missing for most retained children)
+  # are removed before the complete-case filter, so one absent item does not
+  # empty an instrument.
+  miss <- colMeans(is.na(P[keep, , drop = FALSE]))
+  if (!is.null(U)) miss <- pmax(miss, colMeans(is.na(U[keep, , drop = FALSE])))
+  cols <- miss <= 0.5
+  P <- P[, cols, drop = FALSE]; if (!is.null(U)) U <- U[, cols, drop = FALSE]
   complete <- rowSums(is.na(P)) == 0 & (if (is.null(U)) TRUE else rowSums(is.na(U)) == 0)
   keep <- keep & complete
-  log <- add_row(log, step = "no missing word items", n = sum(keep))
+  log <- add_row(log, step = paste0("no missing word items", if (any(!cols)) sprintf(" (after removing %d never-administered items)", sum(!cols)) else ""), n = sum(keep))
   list(language = x$language, form = x$form, admins = ad[keep, ], items = x$items[match(colnames(P), x$items$item_id), ],
        P = P[keep, , drop = FALSE], U = if (is.null(U)) NULL else U[keep, , drop = FALSE],
        log = log, dropped_datasets = bad)
@@ -225,4 +235,25 @@ summarise_boot <- function(pairs, stat, label, n_boot = 2000) {
   tibble(sample = label, stat = names(est), estimate = est,
          lo = apply(b, 2, quantile, .025, na.rm = TRUE), hi = apply(b, 2, quantile, .975, na.rm = TRUE),
          n_pairs = nrow(pairs), n_children = dplyr::n_distinct(pairs$child_id))
+}
+
+# ---- were repeat forms completed independently? --------------------------------
+
+# In some longitudinal datasets the parent updates the previous form instead of
+# starting from a blank one. The signature is that words credited at the first
+# test are almost never missing at the second. For each dataset: among pairs up
+# to `max_gap` months apart in which the child had at least `min_words` words
+# credited at the first test, the share of pairs with no lost word and the
+# pooled share of words lost. A dataset is labelled "updated" when at least
+# `cutoff` of its pairs lose nothing; correlations between occasions in such
+# data are not test-retest reliabilities. `pairs` needs row1, row2 (rows of M)
+# and dataset1.
+classify_retest_datasets <- function(pairs, M, max_gap = 6, min_words = 20, min_pairs = 20, cutoff = 0.5) {
+  pairs <- pairs[pairs$gap >= 1 & pairs$gap <= max_gap, ]
+  if (!nrow(pairs)) return(tibble(dataset = character(0), pairs_checked = integer(0), zero_loss = numeric(0), loss_rate = numeric(0), forms = character(0)))
+  A <- M[pairs$row1, , drop = FALSE]; B <- M[pairs$row2, , drop = FALSE]
+  tibble(dataset = pairs$dataset1, n1 = rowSums(A), lost = rowSums(A & !B)) %>%
+    filter(n1 >= min_words) %>% group_by(dataset) %>%
+    summarise(pairs_checked = n(), zero_loss = mean(lost == 0), loss_rate = sum(lost) / sum(n1), .groups = "drop") %>%
+    mutate(forms = case_when(pairs_checked < min_pairs ~ "too few pairs to tell", zero_loss >= cutoff ~ "updated", TRUE ~ "independent"))
 }

@@ -23,7 +23,7 @@ execute:
 
 ::: {.callout-important}
 ## AI-generated — not for publication
-The analysis code and all of the text in this report were written by an AI agent (Claude Fable 5.2, Anthropic) at Mike Frank's direction in December 2026. Nothing here has been checked line by line by a human. Do not cite or circulate it as a finished result.
+The analysis code and all of the text in this report were written by an AI agent (Claude Fable 5.2, Anthropic) at Mike Frank's direction in December 2026. A second AI agent reviewed the code and re-derived the main retest results independently; its findings are incorporated. Nothing here has been checked line by line by a human. Do not cite or circulate it as a finished result.
 :::
 
 ::: {.callout-warning}
@@ -42,7 +42,7 @@ theme_set(theme_minimal(base_size = 12) +
   theme(panel.grid.minor = element_blank(), panel.grid.major = element_line(colour = "grey92", linewidth = 0.3),
         legend.position = "top", legend.title = element_blank(), strip.text = element_text(face = "bold", hjust = 0),
         plot.title.position = "plot", axis.title = element_text(colour = "grey30")))
-f2 <- function(x) sprintf("%.2f", x); f3 <- function(x) sprintf("%.3f", x)
+f2 <- function(x) sprintf("%.2f", x); f3 <- function(x) sprintf("%.3f", x); pct <- function(x) sprintf("%.0f%%", 100 * x)
 # "estimate [lo, hi]" for one statistic of a bootstrap summary table
 est <- function(d, st, samp = NULL, digits = 2) {
   if (!is.null(samp)) d <- d[d$sample == samp, ]
@@ -56,30 +56,44 @@ AGE_LABELS <- c("8-11", "12-14", "15-17", "18-20", "21-24", "25+")
 thal <- "Thal cohort, 13 -> 16 months"
 int <- function(cond, meas, col) en$internal[[col]][en$internal$condition == cond & en$internal$measure == meas]
 irt <- function(meas, col, model = "Rasch") en$irt[[col]][en$irt$measure == meas & en$irt$model == model]
-ra <- bind_rows(cl$retest_age %>% filter(measure != "diff"), cl$ws_age) %>% filter(!is.na(estimate))
-rage <- function(samp, meas, bin, what = "estimate") { r <- ra[ra$sample == samp & ra$measure == meas & ra$age_bin == bin, ]; if (nrow(r)) r[[what]][1] else NA }
-rage_ci <- function(samp, meas, bin) sprintf("%.2f [%.2f, %.2f]", rage(samp, meas, bin), rage(samp, meas, bin, "lo"), rage(samp, meas, bin, "hi"))
+byage <- function(meas, a, col) en$by_age_sum[[col]][en$by_age_sum$measure == meas & en$by_age_sum$age == a]
+
+# Retest by age at first test (both interval windows, both form types)
+ra <- bind_rows(cl$retest_age, cl$ws_age)
+rage <- function(samp, meas, bin, window = "1-2 months", forms = "independent", what = "estimate") {
+  r <- ra[ra$sample == samp & ra$measure == meas & ra$age_bin == bin & ra$window == window & ra$forms == forms, ]
+  if (nrow(r)) r[[what]][1] else NA
+}
+rage_ci <- function(...) sprintf("%.2f [%.2f, %.2f]", rage(...), rage(..., what = "lo"), rage(..., what = "hi"))
+rt <- cl$retest; rti <- function(s) rt[rt$sample == s & rt$forms == "independent", ]; rtu <- function(s) rt[rt$sample == s & rt$forms == "updated", ]
+nor <- "Norwegian WG"; nws <- "Norwegian WS"; ox <- "English (British) Oxford CDI"; jp <- "Japanese WG"; ews <- "English (American) WS"
+ft <- cl$form_types; ftz <- function(d) ft$zero_loss[ft$dataset == d][1]
+nwc <- cl$ws_curves[cl$ws_curves$sample == nws & cl$ws_curves$forms == "independent", ]
+gapr <- function(inst, meas, g, forms = "independent") { d <- bind_rows(cl$retest_gap, cl$ws_gaps); d$r[d$instrument == inst & d$measure == meas & d$gap == g & d$forms == forms][1] }
+wide <- cl$internal %>% select(instrument, language, form, n, k, age_min, age_max, measure, prop_floor, alpha_within, rxx_within) %>%
+  pivot_wider(names_from = measure, values_from = c(prop_floor, alpha_within, rxx_within))
+ci_n <- cl$internal %>% filter(measure == "Comprehension")
 ```
 
 ## Bottom line {#sec-bottom-line}
 
-**It depends on the child's age, and the usual one-line claim needs a qualifier.** Production is the more stable score from about 18 months on, which is where production is normally the score of interest. Before that comprehension is at least as reliable as production, and before about 15 months it is clearly more reliable in three of the four datasets that can test it, because production is still near floor.
+**Wordbank does not show that production is more reliable than comprehension.** Wherever the two can be compared in the same children on independently completed forms, which is from 8 to about 18 months, comprehension is as reliable as production or more so. After that the comparison cannot be made with these data.
 
-1. **Internal consistency does not separate the two.** Among same-age children, split-half reliability of the sum score is `r f3(int("All data", "WG comprehension", "split_half_within"))` for comprehension and `r f3(int("All data", "WG production", "split_half_within"))` for production on the American English Words & Gestures (WG) form, and `r f3(int("All data", "WS production", "split_half_within"))` for production on Words & Sentences (WS). Matching ages, items and sample size leaves all three at about .99 (@sec-internal). With hundreds of items, item-sampling error is negligible for both measures.
-2. **IRT reliability favours comprehension in infancy.** On the latent scale, where children at floor cannot be told apart, Rasch reliability within age month is `r f2(irt("WG comprehension", "rxx_within"))` for WG comprehension against `r f2(irt("WG production", "rxx_within"))` for WG production; production approaches comprehension's level only at 16–18 months (@sec-irt). Comprehension has the higher Rasch reliability on `r sum(with(pivot_wider(select(cl$internal, instrument, measure, rxx_within), names_from = measure, values_from = rxx_within), Comprehension > Production))` of `r sum(cl$internal$measure == "Comprehension")` instruments across all languages (@sec-crossling).
-3. **Test–retest is where the measures differ, and the direction flips with age** (@fig-crossover). In the one large American English cohort tested at 13 and 16 months, comprehension is *more* stable than production: r = `r est(en$wg_retest, "comp_sum", thal)` against `r est(en$wg_retest, "prod_sum", thal)`. Norwegian and Japanese infants show the same ordering. On the British Oxford CDI, the only instrument here with retest data for both measures past 18 months, production overtakes: `r rage_ci("English (British) Oxford CDI", "prod", "21-24")` against `r rage_ci("English (British) Oxford CDI", "comp", "21-24")` for children first tested at 21–24 months.
-4. **Production on WS is the most stable score in the data, by a modest margin.** One month apart, WS production correlates `r est(en$ws_curve, "r_gap1", "WS production, all pairs")` in American English and `r f2(cl$ws_gaps$r[cl$ws_gaps$language == "Norwegian" & cl$ws_gaps$gap == 1])` in Norwegian; extrapolated to a zero interval, about `r f2(pt(cl$ws_curves, "r0", "Norwegian WS"))`. Comprehension never gets that high: one month apart it is `r f2(cl$retest_gap$r[cl$retest_gap$instrument == "Norwegian WG" & cl$retest_gap$measure == "Comprehension" & cl$retest_gap$gap == 1])` in Norwegian and `r f2(cl$retest_gap$r[cl$retest_gap$instrument == "English (British) Oxford CDI" & cl$retest_gap$measure == "Comprehension" & cl$retest_gap$gap == 1])` on the Oxford CDI, with zero-interval extrapolations of `r f2(pt(cl$retest, "r0_comp", "Norwegian WG"))` and `r f2(pt(cl$retest, "r0_comp", "English (British) Oxford CDI"))`.
-5. **Comprehension is not noise.** At 13 months it predicts production at 28 months as well as 13-month production does (r = `r f2(pt(en$prediction, "r_comp13"))` against `r f2(pt(en$prediction, "r_prod13"))`), and the two together predict better than either alone (@sec-validity).
+1. **Internal consistency is at ceiling for both.** Among same-age children, split-half reliability of the sum score is `r f3(int("All data", "WG comprehension", "split_half_within"))` for comprehension and `r f3(int("All data", "WG production", "split_half_within"))` for production on the American English Words & Gestures (WG) form, and `r f3(int("All data", "WS production", "split_half_within"))` for production on Words & Sentences (WS). Matching ages, items and sample size leaves all three at about .99 (@sec-internal).
+2. **Where the measures differ, comprehension is ahead, because infant production sits near floor.** Rasch reliability within age month is `r f2(irt("WG comprehension", "rxx_within"))` for WG comprehension against `r f2(irt("WG production", "rxx_within"))` for WG production, and a rank-based split-half tells the same story (@sec-irt). Comprehension has the higher Rasch reliability on `r sum(wide$rxx_within_Comprehension > wide$rxx_within_Production)` of `r nrow(wide)` instruments across `r n_distinct(wide$language)` languages (@sec-crossling).
+3. **Comprehension is the more stable score over time at the ages that can be tested** (@fig-crossover). In the one large American English cohort, tested at 13 and 16 months, the retest correlation is `r est(en$wg_retest, "comp_sum", thal)` for comprehension and `r est(en$wg_retest, "prod_sum", thal)` for production. In Norwegian, one to two months apart, comprehension leads by `r f2(rage(nor, "diff", "8-11"))` at 8–11 months, `r f2(rage(nor, "diff", "12-14"))` at 12–14 and `r f2(rage(nor, "diff", "15-17"))` at 15–17. Part of the gap is that production is a much smaller count at these ages (@sec-retest).
+4. **Toddler production is not more stable than comprehension at its best.** Norwegian WS production, one to two months apart, correlates `r f2(rage(nws, "prod_ws", "18-20"))` to `r f2(rage(nws, "prod_ws", "21-24"))` from 18 months. Norwegian comprehension correlates `r f2(rage(nor, "comp", "15-17"))` at 15–17 months and `r f2(min(rage(nor, "comp", "8-11"), rage(nor, "comp", "12-14")))`–`r f2(max(rage(nor, "comp", "8-11"), rage(nor, "comp", "12-14")))` before that. So the one sense in which the usual claim holds is that production after 18 months is somewhat more stable than comprehension before 15 months.
+5. **Four longitudinal datasets cannot be used for retest reliability,** including the only one with comprehension past 20 months (the British Oxford CDI). In them the second form is an update of the first: words ticked earlier are almost never unticked (@sec-forms). Whether comprehension becomes less reliable after 18 months, as the CDI's design assumes, is untested here.
+6. **Comprehension is not noise.** At 13 months it predicts production at 28 months as well as 13-month production does (r = `r f2(pt(en$prediction, "r_comp13"))` against `r f2(pt(en$prediction, "r_prod13"))`), and adds to it (@sec-validity).
 
-So a defensible version of the claim is: *"From about 18 months, parent-reported production is more stable over time than parent-reported comprehension; before about 15 months the reverse is true."* The data do not support "comprehension is unreliable".
+A defensible replacement for the usual claim: *"Parent-reported comprehension and production are both highly internally consistent. Up to about 18 months comprehension is at least as stable over time as production; there is no good evidence either way after that."*
 
 ```{r fig-crossover}
-#| fig-cap: "Test–retest correlation at short intervals (1–4 months) by the child's age at first test. Scores are converted to within-age normal scores before correlating, so age itself does not contribute. Bars are 95% intervals from resampling children. Cells with fewer than 30 pairs are omitted. Comprehension and 'Production (same form)' are the same children on the same occasions."
+#| fig-cap: "Test–retest correlation at short intervals (1–4 months) by the child's age at first test, on independently completed forms only. Scores are converted to within-age normal scores before correlating, so age itself does not contribute. Bars are 95% intervals from resampling children. Cells with fewer than 30 pairs are omitted. Comprehension and 'Production (same form)' are the same children on the same occasions. American English WS pairs at these intervals are few and come mostly from bilingual samples."
 #| fig-height: 4.2
-d <- ra %>% filter(sample %in% c("English (American) WG", "English (American) WS", "Norwegian WG", "Norwegian WS", "English (British) Oxford CDI")) %>%
-  mutate(panel = factor(case_when(language == "English (American)" ~ "American English (WG and WS)",
-                                  language == "Norwegian" ~ "Norwegian (WG and WS)", TRUE ~ "British English (Oxford CDI)"),
-                        levels = c("American English (WG and WS)", "Norwegian (WG and WS)", "British English (Oxford CDI)")),
+d <- ra %>% filter(forms == "independent", window == "1-4 months", measure != "diff", language %in% c("English (American)", "Norwegian")) %>%
+  mutate(panel = factor(ifelse(language == "Norwegian", "Norwegian (WG and WS)", "American English (WG and WS)"),
+                        levels = c("Norwegian (WG and WS)", "American English (WG and WS)")),
          measure = factor(measure_label[measure], levels = measure_label), age_bin = factor(age_bin, levels = AGE_LABELS))
 pd <- position_dodge(width = 0.35)
 ggplot(d, aes(age_bin, estimate, colour = measure, group = measure)) +
@@ -97,10 +111,10 @@ A reliability coefficient is the share of score variance that is not measurement
 
 - **Compare same-age children.** Pooled over 8–18 months, every CDI score has reliability near .99 simply because older children know more words. The question that matters for individual differences is how well a score orders children of the same age. Everything below is computed *within age month* unless it says "pooled".
 - **Item-sampling error** is what split-half reliability, KR-20 and IRT marginal reliability measure: would a different set of words have given the same ordering? With 400–700 items this error is tiny for any CDI score.
-- **Occasion error** is what test–retest adds: would the same parent filling in the same form on another day give the same ordering? A retest correlation also drops because children really change, so it has to be read against the interval. Where there are enough intervals, I fit r(interval) = r0 · φ^interval^ and report r0, the correlation extrapolated to a zero interval, alongside the raw correlations.
+- **Occasion error** is what test–retest adds: would the same parent filling in a blank form on another day give the same ordering? A retest correlation also drops because children really change, so it has to be read against the interval. Where there are enough intervals, I fit r(interval) = r0 · φ^interval^ and report r0, the correlation extrapolated to a zero interval, alongside the raw correlations.
 - **Stable reporter bias** is invisible to all of these. A parent who is consistently generous about "understands" produces a perfectly reliable score. That is a validity question, and @sec-validity only touches it.
 
-Sum scores and IRT scores can disagree at the floor. A child with zero words has a sum score that is exactly reproducible, so KR-20 stays high even when most children are at zero. On the latent scale those children are indistinguishable and carry large standard errors, so IRT reliability falls. The IRT figure is the more honest one for the question "can this score tell same-age children apart?".
+Sum scores and IRT scores can disagree at the floor. KR-20 and Pearson split-half are driven by the few children with many words, so they stay high even when most children are at zero. On the latent scale, or with a rank-based coefficient, children at floor are indistinguishable and reliability falls. Those are the more honest figures for the question "can this score tell same-age children apart?".
 
 ## Data {#sec-data}
 
@@ -116,32 +130,45 @@ Exclusions, applied identically to every instrument in every language:
 1. administrations outside the instrument's intended age range;
 2. administrations with a recorded health condition;
 3. contributed datasets whose item-level data are corrupt, detected automatically as an item-difficulty profile that correlates below .5 with the rest of the instrument (this drops the Elison WG dataset in English and three datasets in French and Dutch, listed in @sec-appendix);
-4. administrations with any missing word item.
+4. items never administered in an instrument, then administrations with any missing word item.
 
 In American English I also dropped the two Edgin datasets in full, because they come from a study of Down syndrome. Bilingual samples are kept except where stated.
 
 The three scores compared in English are **WG comprehension** and **WG production** (the same `r format(int("All data", "WG comprehension", "n"), big.mark = ",")` administrations, 8–18 months, `r int("All data", "WG comprehension", "k")` words) and **WS production** (`r format(int("All data", "WS production", "n"), big.mark = ",")` administrations, 16–36 months, `r int("All data", "WS production", "k")` words). The two forms share `r en$n_shared_items` words and overlap at 16–18 months.
 
-Almost all American English WG retest data come from one cohort (labelled "Thal" in Wordbank): `r en$wg_retest$n_children[en$wg_retest$sample == thal][1]` children with WG at 13 and 16 months, WS also at 16 months, and WS again at 28 months. WS retest data come from `r nrow(en$ws_pairs_datasets)` datasets and cover intervals from under one month to over a year.
+### Independent and updated forms {#sec-forms}
+
+A retest correlation estimates reliability only if the parent starts from a blank form each time. In some longitudinal studies the parent instead updates the previous form, adding new words. Wordbank does not record which procedure was used, but the data show it: on independently completed forms a child loses a noticeable share of previously ticked words at the next test (parents forget, or change their minds), and on updated forms almost none.
+
+```{r tbl-forms}
+#| tbl-cap: "Longitudinal datasets with at least 20 checkable retest pairs (interval up to 6 months, at least 20 words credited at the first test). 'No word lost' is the share of pairs in which every word credited at the first test is still credited at the second. Checked on comprehension for infant forms and production for WS. Datasets at 50% or more are treated as updated forms."
+ft %>% filter(!is.na(forms), forms != "too few pairs to tell") %>% arrange(forms, instrument) %>%
+  transmute(Instrument = instrument, Dataset = dataset, `Pairs checked` = pairs_checked, `No word lost` = pct(zero_loss),
+            `Words lost` = sprintf("%.1f%%", 100 * loss_rate), `Treated as` = forms) %>% kable(align = "llrrrl")
+```
+
+The split is clean: `r pct(min(ft$zero_loss[which(ft$forms == "updated")]))` or more of pairs lose nothing in the four updated-form datasets (two Smith WS datasets in American English, the Floccia longitudinal Oxford CDI data, and the Tsuji Japanese WG data), against `r pct(max(ft$zero_loss[which(ft$forms == "independent")]))` or less elsewhere. That these are updated forms is an inference from this pattern; I have no documentation of the procedures. **All retest results in the main text use independently completed forms only.** The updated-form results are shown separately in @sec-updated.
+
+After this split, American English WG retest data are essentially one cohort (labelled "Thal" in Wordbank): `r en$wg_retest$n_children[en$wg_retest$sample == thal][1]` children with WG at 13 and 16 months, WS also at 16 months, and WS again at 28 months. Norwegian has `r rti(nor)$n_children[1]` children with three or more WG forms each and `r format(nwc$n_children[1], big.mark = ",")` children with repeated WS forms.
 
 ## American English
 
 ### Internal consistency of sum scores {#sec-internal}
 
 ```{r tbl-internal}
-#| tbl-cap: "Sum-score reliability among same-age children. Split-half is the mean Spearman–Brown-corrected correlation over random item splits; the interval is a 95% bootstrap interval for KR-20 (resampling children; for the last block, the spread over 20 subsamples). 'Per 100 items' rescales KR-20 to a common test length. SEM is the standard error of measurement in words."
+#| tbl-cap: "Sum-score reliability among same-age children. Split-half is the mean Spearman–Brown-corrected Pearson correlation over random item splits; the interval is a 95% bootstrap interval for KR-20 (resampling children; for the last block, the spread over 20 subsamples). 'Per 100 items' rescales KR-20 to a common test length. SEM is the standard error of measurement in words."
 en$internal %>%
   transmute(Condition = condition, Measure = measure, n = format(n, big.mark = ","), Items = k,
-            `At floor` = ifelse(is.na(prop_floor), "", sprintf("%.0f%%", 100 * prop_floor)),
+            `At floor` = ifelse(is.na(prop_floor), "", pct(prop_floor)),
             `Split-half` = f3(split_half_within),
             `KR-20 [95% CI]` = sprintf("%.3f [%.3f, %.3f]", alpha_within, alpha_within_lo, alpha_within_hi),
             `Per 100 items` = f3(alpha_within_100), `SEM (words)` = sprintf("%.1f", sem_within)) %>%
   kable(align = "llrrrrrrr")
 ```
 
-All three scores have within-age reliability of about .99, and nothing changes when the comparison is restricted to the overlapping ages, to the `r en$n_shared_items` shared words, or to equal numbers of children (n = `r format(en$n_match, big.mark = ",")`). Rescaled to a 100-item test the three are still within about .02 of each other. Split-half and KR-20 agree to the third decimal throughout. **Internal consistency cannot tell us which measure is more reliable; all three are at ceiling.**
+All three scores have within-age reliability of about .99, and nothing changes when the comparison is restricted to the overlapping ages, to the `r en$n_shared_items` shared words, or to equal numbers of children (n = `r format(en$n_match, big.mark = ",")`). Rescaled to a 100-item test the three are still within about .02 of each other. Split-half and KR-20 agree to the third decimal throughout. **By these coefficients the measures cannot be told apart; all three are at ceiling.**
 
-### IRT reliability {#sec-irt}
+### Reliability at the floor: rank-based and IRT estimates {#sec-irt}
 
 ```{r tbl-irt}
 #| tbl-cap: "Marginal (empirical) reliability of IRT ability estimates: var(θ̂) / (var(θ̂) + mean SE²), with the variance taken pooled over ages, within age month, and within age month at 16–18 months only."
@@ -151,18 +178,20 @@ en$irt %>% transmute(Measure = measure, Model = model, Converged = ifelse(conver
 ```
 
 ```{r fig-by-age}
-#| fig-cap: "Reliability within each age month for the three American English scores (months with at least 50 administrations). Left: KR-20 of the sum score. Right: marginal reliability of Rasch ability estimates. Both panels share one y-axis."
+#| fig-cap: "Reliability within each age month for the three American English scores (months with at least 50 administrations). Left: KR-20 of the sum score. Middle: split-half reliability computed with rank (Spearman) correlations. Right: marginal reliability of Rasch ability estimates. All panels share one y-axis."
 #| fig-height: 4
 lab3 <- c("WG comprehension" = "Comprehension", "WG production" = "Production (same form)", "WS production" = "Production (WS form)")
-bind_rows(en$by_age_sum %>% transmute(measure, age, value = alpha, metric = "Sum score: KR-20"),
-          en$by_age_irt %>% filter(model == "Rasch") %>% transmute(measure, age, value = rxx, metric = "Rasch: marginal reliability")) %>%
-  mutate(measure = factor(lab3[measure], levels = lab3), metric = factor(metric, levels = c("Sum score: KR-20", "Rasch: marginal reliability"))) %>%
-  ggplot(aes(age, value, colour = measure)) + geom_line(linewidth = 0.8) + geom_point(size = 1.4) +
+mlev <- c("Sum score: KR-20", "Sum score: rank-based split-half", "Rasch: marginal reliability")
+bind_rows(en$by_age_sum %>% transmute(measure, age, value = alpha, metric = mlev[1]),
+          en$by_age_sum %>% transmute(measure, age, value = split_half_rank, metric = mlev[2]),
+          en$by_age_irt %>% filter(model == "Rasch") %>% transmute(measure, age, value = rxx, metric = mlev[3])) %>%
+  mutate(measure = factor(lab3[measure], levels = lab3), metric = factor(metric, levels = mlev)) %>%
+  ggplot(aes(age, value, colour = measure)) + geom_line(linewidth = 0.8) + geom_point(size = 1.2) +
   facet_wrap(~metric) + scale_colour_manual(values = COL) + scale_x_continuous(breaks = seq(8, 36, 4)) +
   coord_cartesian(ylim = c(0.7, 1)) + labs(x = "Age (months)", y = "Reliability among same-age children")
 ```
 
-On the latent scale the measures separate, and comprehension comes out ahead. Rasch reliability within age is `r f3(irt("WG comprehension", "rxx_within"))` for comprehension and `r f3(irt("WG production", "rxx_within"))` for WG production. @fig-by-age shows why: at 8 months `r sprintf("%.0f%%", 100 * en$by_age_sum$prop_floor[en$by_age_sum$measure == "WG production" & en$by_age_sum$age == 8])` of children produce no words, and production reliability is `r f2(en$by_age_irt$rxx[en$by_age_irt$measure == "WG production" & en$by_age_irt$model == "Rasch" & en$by_age_irt$age == 8])`; it climbs steadily and approaches comprehension (.97–.98 against .99) only at 16–18 months. KR-20 hides this (left panel) for the reason given in @sec-definitions.
+Coefficients that do not reward a skewed score separate the measures, and comprehension comes out ahead. Rasch reliability within age is `r f3(irt("WG comprehension", "rxx_within"))` for comprehension and `r f3(irt("WG production", "rxx_within"))` for WG production. @fig-by-age shows why: at 8 months `r pct(byage("WG production", 8, "prop_floor"))` of children produce no words. Production's Rasch reliability there is `r f2(en$by_age_irt$rxx[en$by_age_irt$measure == "WG production" & en$by_age_irt$model == "Rasch" & en$by_age_irt$age == 8])` and its rank-based split-half is `r f2(byage("WG production", 8, "split_half_rank"))`, against `r f2(byage("WG comprehension", 8, "split_half_rank"))` for comprehension. Production climbs steadily and approaches comprehension (.97–.98 against .99) only at 16–18 months. KR-20 hides this (left panel) for the reason given in @sec-definitions.
 
 When ages, items and sample size are all matched (16–18 months, the `r en$n_shared_items` shared words), Rasch reliability is `r f3(en$irt_matched$rxx_within[en$irt_matched$condition == "Same ages, same items, same N" & en$irt_matched$measure == "WG comprehension"])` for comprehension, `r f3(en$irt_matched$rxx_within[en$irt_matched$condition == "Same ages, same items, same N" & en$irt_matched$measure == "WG production"])` for WG production and `r f3(en$irt_matched$rxx_within[en$irt_matched$condition == "Same ages, same items, same N" & en$irt_matched$measure == "WS production"])` for WS production. Production's apparent advantage in the pooled WS figure comes from the form's greater length and older ages.
 
@@ -173,11 +202,12 @@ The 2PL gives the same ordering with slightly lower values, but it is the less t
 **Comprehension against production, same children, 13 to 16 months.**
 
 ```{r tbl-thal}
-#| tbl-cap: "Retest correlations in the Thal cohort (WG at 13 and 16 months). Scores are within-age normal scores of the sum score or of IRT ability; the last row is the Spearman correlation of raw sum scores. Intervals are 95% bootstrap intervals over children. The difference is comprehension minus production."
-tw <- en$wg_retest %>% filter(sample == thal)
-row <- function(lbl, sfx) tibble(Score = lbl, Comprehension = est(tw, paste0("comp_", sfx)), Production = est(tw, paste0("prod_", sfx)),
-                                 Difference = if (paste0("diff_", sfx) %in% tw$stat) est(tw, paste0("diff_", sfx)) else "")
-bind_rows(row("Sum score", "sum"), row("Rasch ability", "rasch"), row("2PL ability", "2pl"), row("Raw sum score (Spearman)", "spearman")) %>% kable()
+#| tbl-cap: "Retest correlations in the Thal cohort (WG at 13 and 16 months, a median of 92 days apart). The first three rows use within-age normal scores of the sum score or of IRT ability; the last two use Spearman correlations of raw scores. In the last row comprehension is scored on random subsets of words chosen so that its mean count at 13 months equals production's. Intervals are 95% bootstrap intervals over children. The difference is comprehension minus production."
+tw <- en$wg_retest %>% filter(sample == thal); tm <- en$wg_matched
+row <- function(lbl, sfx) tibble(Score = lbl, Comprehension = est(tw, paste0("comp_", sfx)), Production = est(tw, paste0("prod_", sfx)), Difference = est(tw, paste0("diff_", sfx)))
+bind_rows(row("Sum score", "sum"), row("Rasch ability", "rasch"), row("2PL ability", "2pl"), row("Raw sum score (Spearman)", "spearman"),
+          tibble(Score = sprintf("Raw score, comprehension on %d-word subsets (Spearman)", tm$k_match[1]),
+                 Comprehension = est(tm, "comp_matched"), Production = est(tm, "prod"), Difference = est(tm, "diff_matched"))) %>% kable()
 ```
 
 ```{r}
@@ -185,72 +215,39 @@ td <- en$wg_retest_desc[en$wg_retest_desc$sample == thal, ]
 oth <- "Other WG datasets, gaps 1-6 months"
 ```
 
-Across this three-month interval comprehension is the more stable score by about `r f2(pt(tw, "diff_sum"))`, and the interval on the difference excludes zero. The score type makes no difference: sum scores, Rasch and 2PL abilities give the same correlations to two decimals. Production is not badly floored in this cohort at 13 months (`r sprintf("%.0f%%", 100 * td$prod_zero_t1)` at zero, median `r td$prod_median_t1` words against `r td$comp_median_t1` understood), so this is not only a floor effect. The `r en$wg_retest$n_pairs[en$wg_retest$sample == oth][1]` pairs from other WG datasets (mostly a bilingual sample, median age `r en$wg_retest_desc$age1[en$wg_retest_desc$sample == oth]` months at first test) point the same way but are too few and too mixed to lean on: `r est(en$wg_retest, "comp_sum", oth)` for comprehension, `r est(en$wg_retest, "prod_sum", oth)` for production.
+Across this three-month interval comprehension is the more stable score by about `r f2(pt(tw, "diff_sum"))`, and the interval on the difference excludes zero. The score type makes no difference: sum scores, Rasch and 2PL abilities give the same correlations to two decimals.
 
-**Production on WS across intervals.**
+How much of that is a floor effect? Only `r pct(td$prod_zero_t1)` of these children produce no words at 13 months, but `r pct(td$prod_le5_t1)` produce five or fewer; the mean is `r round(td$prod_mean_t1)` words produced against `r round(td$comp_mean_t1)` understood. A count that small is unstable whatever is being counted. The last row of @tbl-thal handicaps comprehension to the same size: scored on random `r tm$k_match[1]`-word subsets, its stability falls to `r f2(pt(tm, "comp_matched"))`, and the remaining advantage over production is `r est(tm, "diff_matched")`. So roughly half of comprehension's advantage at this age reflects the size of the count, and the rest is not clearly different from zero. The safe reading is that comprehension is *at least as* stable as production at 13 months, and more stable as the scores are actually used.
 
-```{r fig-gap}
-#| fig-cap: "Retest correlation by interval. Points are correlations of within-age normal scores at each whole-month interval with at least 15 pairs (area proportional to the number of pairs); curves are the fitted r0 · φ^interval where at least four intervals have 30 or more pairs."
-#| fig-height: 4.4
-PANEL <- c("Norwegian WG" = "Norwegian WG", "English (British) Oxford CDI" = "British Oxford CDI",
-           "English (American) WS" = "American English WS", "Norwegian WS" = "Norwegian WS")
-gp <- bind_rows(cl$retest_gap %>% filter(instrument %in% c("Norwegian WG", "English (British) Oxford CDI")),
-                cl$ws_gaps %>% mutate(measure = "Production (WS form)")) %>%
-  mutate(measure = recode(measure, "Production" = "Production (same form)"),
-         panel = factor(PANEL[instrument], levels = PANEL))
-curve_par <- bind_rows(
-  cl$retest %>% filter(sample %in% c("Norwegian WG", "English (British) Oxford CDI"), stat %in% c("r0_comp", "phi_comp", "r0_prod", "phi_prod")) %>%
-    separate(stat, c("par", "m")) %>% transmute(panel = sample, measure = ifelse(m == "comp", "Comprehension", "Production (same form)"), par, estimate),
-  cl$ws_curves %>% filter(stat %in% c("r0", "phi")) %>% transmute(panel = sample, measure = "Production (WS form)", par = stat, estimate)) %>%
-  pivot_wider(names_from = par, values_from = estimate) %>% filter(!is.na(r0))
-curves <- curve_par %>% group_by(panel, measure) %>% reframe(gap = seq(0, 12, 0.25), r = r0 * phi^gap) %>%
-  mutate(panel = factor(PANEL[panel], levels = PANEL))
-ggplot(gp %>% filter(gap <= 12), aes(gap, r, colour = measure)) +
-  geom_line(data = curves, linewidth = 0.7, alpha = 0.8) + geom_point(aes(size = n), alpha = 0.85) +
-  facet_wrap(~panel, nrow = 1) + scale_colour_manual(values = COL) + scale_size_area(max_size = 3.5, guide = "none") +
-  scale_x_continuous(breaks = seq(0, 12, 3)) + coord_cartesian(ylim = c(0.3, 1)) +
-  labs(x = "Interval between tests (months)", y = "Retest correlation")
-```
+The `r en$wg_retest$n_pairs[en$wg_retest$sample == oth][1]` pairs from other WG datasets (mostly a bilingual sample, median age `r en$wg_retest_desc$age1[en$wg_retest_desc$sample == oth]` months at first test, `r pct(en$wg_retest_desc$prod_zero_t1[en$wg_retest_desc$sample == oth])` producing no words) point the same way but are too few and too mixed to lean on: `r est(en$wg_retest, "comp_sum", oth)` for comprehension, `r est(en$wg_retest, "prod_sum", oth)` for production.
 
-```{r}
-wsall <- "WS production, all pairs"; wsyoung <- "WS production, first test at 16-20 months"; wsmono <- "WS production, excluding bilingual samples"
-```
+**The same children on both forms on the same day.** In the Thal cohort `r en$alt_days["n"]` children have a WG and a WS form at the same age (16 months), `r pct(en$alt_days["same_day"])` of them dated the same day. WG production and WS production correlate `r est(en$alt_forms, "prod_wg_vs_ws")`. On the `r en$n_shared_items` shared words the two forms agree on `r sprintf("%.1f%%", 100 * en$alt_items["agreement"])` of responses (κ = `r f2(en$alt_items["kappa"])`), and only `r pct(en$alt_items["identical_children"])` of children have identical responses on every shared word. The forms were therefore filled in separately, and this is close to a same-day repeat of the production report: with almost no time for the child to change, production's reliability at 16 months is about .97. (Filling in two forms in one sitting may inflate agreement.) There is no equivalent for comprehension.
 
-American English WS production correlates `r est(en$ws_curve, "r_gap1", wsall)` at one month and `r est(en$ws_curve, "r_gap2", wsall)` at two, falling to `r est(en$ws_curve, "r_gap12", wsall)` at a year (@fig-gap, third panel). The fitted zero-interval value is `r est(en$ws_curve[en$ws_curve$score == "prod_sum", ], "r0", wsall)`, i.e. indistinguishable from 1, with a monthly stability of `r f2(pt(en$ws_curve[en$ws_curve$score == "prod_sum", ], "phi", wsall))`. Restricting to children first tested at 16–20 months, or dropping the bilingual samples, changes little (r0 = `r est(en$ws_curve, "r0", wsyoung)` and `r est(en$ws_curve, "r0", wsmono)`). The extrapolation should not be read too finely: different datasets supply different intervals, and a value above 1 is a sign of that heterogeneity.
-
-**The same children on both forms on the same day.** In the Thal cohort `r en$alt_days["n"]` children have a WG and a WS form at the same age (16 months), `r sprintf("%.0f%%", 100 * en$alt_days["same_day"])` of them dated the same day. WG production and WS production correlate `r est(en$alt_forms, "prod_wg_vs_ws")`. On the `r en$n_shared_items` shared words the two forms agree on `r sprintf("%.1f%%", 100 * en$alt_items["agreement"])` of responses (κ = `r f2(en$alt_items["kappa"])`), and `r sprintf("%.0f%%", 100 * en$alt_items["identical_children"])` of children have identical responses on every shared word. The forms were therefore filled in separately, and this is close to a same-day repeat of the production report: with almost no time for the child to change, production's reliability at 16 months is about .97. (Filling in two forms in one sitting may inflate agreement.) There is no equivalent for comprehension, which is the main gap in the English evidence.
-
-**Putting intervals side by side.** The fairest English comparison holds the interval roughly constant. Over three months from 13 months, comprehension correlates `r f2(pt(tw, "comp_sum"))` and WG production `r f2(pt(tw, "prod_sum"))`. Over 1–4 months, WS production correlates `r rage_ci("English (American) WS", "prod_ws", "15-17")` from a first test at 15–17 months, `r rage_ci("English (American) WS", "prod_ws", "18-20")` from 18–20 months and `r rage_ci("English (American) WS", "prod_ws", "21-24")` from 21–24 months (@fig-crossover; median intervals are in @tbl-age-bins). So toddler production on WS is about as stable as infant comprehension on WG, or a little more so; the difference between them is far smaller than the difference between either and infant production. English has no comprehension data past 18 months, so whether comprehension would keep pace at older ages has to be answered with other languages (@sec-crossling).
+**Production on WS.** On independently completed forms American English has few short-interval WS pairs (`r sum(en$ws_gap_n$n_pairs[en$ws_gap_n$forms == "independent" & en$ws_gap_n$gap <= 2])` at one or two months), and many of those come from bilingual samples. The correlations are `r est(en$ws_curve, "r_gap2", "WS production, independently completed forms")` at two months, `r est(en$ws_curve, "r_gap6", "WS production, independently completed forms")` at six and `r est(en$ws_curve, "r_gap12", "WS production, independently completed forms")` at twelve, and the zero-interval extrapolation is too imprecise to use (`r est(en$ws_curve[en$ws_curve$score == "prod_sum", ], "r0", "WS production, independently completed forms")`). By age at first test, over 1–4 months, they are `r rage_ci(ews, "prod_ws", "15-17", "1-4 months")` at 15–17 months and `r rage_ci(ews, "prod_ws", "18-20", "1-4 months")` at 18–20 months (@fig-crossover). English toddler production is thus about as stable as English infant comprehension (`r f2(pt(tw, "comp_sum"))` over three months from 13 months), but the Norwegian data in @sec-crossling are a much better benchmark.
 
 ### Does comprehension carry signal? {#sec-validity}
 
 Reliability says nothing about whether a score measures the child or the parent. One check available here is whether early comprehension predicts later *production*, a different response at a later age on a different form.
 
 ```{r tbl-prediction}
-#| tbl-cap: "Predicting WS production at 28 months in the Thal cohort from scores at 13 and 16 months (within-age normal scores; 95% bootstrap intervals)."
+#| tbl-cap: "Predicting WS production at 28 months in the Thal cohort from scores at 13 and 16 months (within-age normal scores; 95% bootstrap intervals). The first two rows are correlations."
 p <- en$prediction
-tibble(Predictor = c("WG comprehension", "WG production", "Both (R²)", "WS production, same age"),
-       `At 13 months` = c(est(p, "r_comp13"), est(p, "r_prod13"), est(p, "r2_both13"), ""),
-       `At 16 months` = c(est(p, "r_comp16"), est(p, "r_prod16"), est(p, "r2_both16"), est(p, "r_ws16"))) %>%
-  kable(caption = NULL)
+tibble(Predictor = c("WG comprehension (r)", "WG production (r)", "Production alone (R²)", "Production and comprehension (R²)", "Gain in R² from adding comprehension"),
+       `At 13 months` = c(est(p, "r_comp13"), est(p, "r_prod13"), est(p, "r2_prod13"), est(p, "r2_both13"), est(p, "r2_gain13")),
+       `At 16 months` = c(est(p, "r_comp16"), est(p, "r_prod16"), est(p, "r2_prod16"), est(p, "r2_both16"), est(p, "r2_gain16"))) %>%
+  kable()
 ```
 
-In these `r en$n_prediction` children, comprehension predicts 28-month production at least as well as production does at both ages (rows 1–2 are correlations), and adding comprehension to production raises R² from `r f2(pt(p, "r2_prod13"))` to `r f2(pt(p, "r2_both13"))` at 13 months and from `r f2(pt(p, "r2_prod16"))` to `r f2(pt(p, "r2_both16"))` at 16 months. Comprehension and production correlate only `r f2(pt(p, "r_comp13_prod13"))` with each other at 13 months, so they are far from redundant. A parent's general tendency to tick boxes could contribute to all of these correlations, so this is evidence that comprehension scores contain child-level signal, not proof that they are unbiased.
+In these `r en$n_prediction` children, comprehension predicts 28-month production about as well as production does at both ages (the difference at 13 months is `r est(p, "diff13")`), and adding comprehension to production raises R² by `r est(p, "r2_gain13")` at 13 months and `r est(p, "r2_gain16")` at 16 months. Comprehension and production correlate only `r f2(pt(p, "r_comp13_prod13"))` with each other at 13 months, so they are far from redundant. A parent's general tendency to tick boxes could contribute to all of these correlations, so this is evidence that comprehension scores contain child-level signal, not proof that they are unbiased.
 
 ## Other languages {#sec-crossling}
 
 ### Internal consistency and IRT reliability
 
-```{r}
-ci_n <- cl$internal %>% filter(measure == "Comprehension")
-wide <- cl$internal %>% select(instrument, language, form, n, k, age_min, age_max, measure, prop_floor, alpha_within, rxx_within, alpha_within_100) %>%
-  pivot_wider(names_from = measure, values_from = c(prop_floor, alpha_within, rxx_within, alpha_within_100))
-```
-
 `r nrow(wide)` instruments in `r n_distinct(wide$language)` languages have both measures and at least 200 usable administrations.
 
 ```{r fig-crossling}
-#| fig-cap: "Rasch marginal reliability within age month for comprehension and production on every infant-type instrument, ordered by the share of children producing no words. Each row is one instrument (language, form, age range, n)."
+#| fig-cap: "Rasch marginal reliability within age month for comprehension and production on every instrument with both measures, ordered by the share of children producing no words. Each row is one instrument (language, form, age range, n)."
 #| fig-height: 8.5
 d <- cl$internal %>% mutate(lab = sprintf("%s %s (%d–%d mo, n = %s)", language, form, age_min, age_max, format(n, big.mark = ",", trim = TRUE)),
                             measure = recode(measure, "Production" = "Production (same form)"))
@@ -262,83 +259,118 @@ d %>% mutate(lab = factor(lab, levels = rev(ord))) %>%
   labs(x = "Rasch marginal reliability among same-age children", y = NULL) + theme(axis.text.y = element_text(size = 8.5))
 ```
 
-Comprehension has the higher Rasch reliability on `r sum(wide$rxx_within_Comprehension > wide$rxx_within_Production)` of `r nrow(wide)` instruments (@fig-crossling). The gap tracks the production floor: it is largest on forms given to 8–16-month-olds, where 15–55% of children produce no words, and vanishes on forms that reach past two years (the Oxford CDI adaptations and the Dutch 2A/2B forms), where both reliabilities are about .98–.99. Sum-score KR-20 within age tells the same story more faintly. On forms with at least 250 words it is `r f3(min(wide$alpha_within_Comprehension[wide$k >= 250]))` or higher for comprehension on every instrument, and between `r f3(min(wide$alpha_within_Production[wide$k >= 250]))` and `r f3(max(wide$alpha_within_Production[wide$k >= 250]))` for production; the median difference (comprehension minus production) is `r f3(median(ci_n$diff_alpha))` and it is positive on `r sum(ci_n$diff_alpha > 0)` of `r nrow(ci_n)` instruments.
-
-### Test–retest
-
-```{r tbl-crossling-retest}
-#| tbl-cap: "Retest correlations for comprehension and production on infant-type forms with at least 40 retested children. 'Short interval' is pairs 1–3 months apart; r0 is the zero-interval extrapolation where at least four intervals have 30 or more pairs. Differences are comprehension minus production; 95% bootstrap intervals over children."
-rt <- cl$retest
-ins <- unique(rt$sample)
-bind_rows(lapply(ins, function(s) { d <- rt[rt$sample == s, ]
-  tibble(Instrument = s, Children = d$n_children[1], Pairs = d$n_pairs[1], `Median age at first test` = d$median_age1[1],
-         `Comprehension, short` = est(d, "r_comp_short"), `Production, short` = est(d, "r_prod_short"), `Difference, short` = est(d, "diff_short"),
-         `Comprehension r0` = ifelse(is.na(pt(d, "r0_comp")), "", est(d, "r0_comp")), `Production r0` = ifelse(is.na(pt(d, "r0_prod")), "", est(d, "r0_prod"))) })) %>%
-  arrange(`Median age at first test`) %>% kable()
-```
-
 ```{r}
-nor <- "Norwegian WG"; ox <- "English (British) Oxford CDI"; jp <- "Japanese WG"
+oxf <- wide[grepl("Oxford CDI", wide$instrument), ]
 ```
 
-Three things stand out.
+Comprehension has the higher Rasch reliability on `r sum(wide$rxx_within_Comprehension > wide$rxx_within_Production)` of `r nrow(wide)` instruments (@fig-crossling). The gap tracks the production floor: it is largest on forms given to 8–16-month-olds, where 15–55% of children produce no words, and nearly vanishes on the Oxford CDI adaptations, which reach 36 months (comprehension `r f2(min(oxf$rxx_within_Comprehension))`–`r f2(max(oxf$rxx_within_Comprehension))`, production `r f2(min(oxf$rxx_within_Production))`–`r f2(max(oxf$rxx_within_Production))`). Sum-score KR-20 within age tells the same story more faintly. On forms with at least 250 words it is `r f3(min(wide$alpha_within_Comprehension[wide$k >= 250]))` or higher for comprehension on every instrument, and between `r f3(min(wide$alpha_within_Production[wide$k >= 250]))` and `r f3(max(wide$alpha_within_Production[wide$k >= 250]))` for production; the median difference (comprehension minus production) is `r f3(median(ci_n$diff_alpha))` and it is positive on `r sum(ci_n$diff_alpha > 0)` of `r nrow(ci_n)` instruments.
 
-- **Infant forms replicate the English result.** In Norwegian (`r rt$n_children[rt$sample == nor][1]` children, each tested at least three times) comprehension is more stable than production at short intervals by `r est(rt[rt$sample == nor, ], "diff_short")`, and its zero-interval reliability is `r est(rt[rt$sample == nor, ], "r0_comp")` against `r est(rt[rt$sample == nor, ], "r0_prod")` for production. Japanese shows the same ordering (`r est(rt[rt$sample == jp, ], "diff_short")`).
-- **The ordering reverses with age.** In Norwegian the comprehension advantage shrinks from `r f2(rage(nor, "comp", "8-11") - rage(nor, "prod", "8-11"))` for children first tested at 8–11 months to `r f2(rage(nor, "comp", "15-17") - rage(nor, "prod", "15-17"))` at 15–17 months. On the Oxford CDI, where children are first tested at a median of `r rt$median_age1[rt$sample == ox][1]` months, the two measures are level up to 17 months and production is ahead after that: `r rage_ci(ox, "prod", "18-20")` against `r rage_ci(ox, "comp", "18-20")` at 18–20 months, and `r rage_ci(ox, "prod", "21-24")` against `r rage_ci(ox, "comp", "21-24")` at 21–24 months (@fig-crossover). Its zero-interval reliabilities are `r est(rt[rt$sample == ox, ], "r0_prod")` for production and `r est(rt[rt$sample == ox, ], "r0_comp")` for comprehension.
-- **Comprehension's stability does not keep rising.** Production's short-interval retest climbs through the second year and levels off at about .85–.9 from 18 months, on WS forms and on the Oxford CDI. Comprehension is already in the .7s before the first birthday and in the .8s from 12 to 20 months; on the Oxford CDI it drops for children first tested after 21 months. That is the pattern the CDI's design assumes: after about 18 months children understand too many words for a parent to track. A ceiling on the form is a smaller part of it: at 21–24 months the median child is credited with understanding 69% of the Oxford CDI's words and 7% are above 95%, rising to 25% above 95% after 24 months.
+### Test–retest on independently completed forms {#sec-crossling-retest}
 
-Norwegian WS production, with `r format(cl$ws_curves$n_pairs[cl$ws_curves$sample == "Norwegian WS"][1], big.mark = ",")` pairs from `r format(cl$ws_curves$n_children[cl$ws_curves$sample == "Norwegian WS"][1], big.mark = ",")` children, gives a clean benchmark for production at its usual ages: r0 = `r est(cl$ws_curves, "r0", "Norwegian WS")`, monthly stability `r f2(pt(cl$ws_curves, "phi", "Norwegian WS"))`.
+Norwegian is the only language other than American English with a sizeable set of independently completed repeat forms for both measures.
+
+```{r tbl-norwegian}
+#| tbl-cap: "Norwegian retest correlations by age at first test, for pairs one to two months apart (95% bootstrap intervals over children). Comprehension and WG production are the same children and occasions; WS production is a different, larger set of children."
+nt <- ra %>% filter(forms == "independent", window == "1-2 months", language == "Norwegian") %>%
+  mutate(v = sprintf("%.2f [%.2f, %.2f]", estimate, lo, hi))
+cell <- function(m, b) { r <- nt$v[nt$measure == m & nt$age_bin == b]; if (length(r)) r else "" }
+npairs <- function(s, b) { r <- nt$n_bin[nt$sample == s & nt$age_bin == b]; if (length(r)) as.character(r[1]) else "" }
+bind_rows(lapply(AGE_LABELS, function(b) tibble(`Age at first test` = b, `WG comprehension` = cell("comp", b), `WG production` = cell("prod", b),
+  `Difference` = cell("diff", b), `WG pairs` = npairs(nor, b), `WS production` = cell("prod_ws", b), `WS pairs` = npairs(nws, b)))) %>% kable()
+```
+
+```{r fig-gap}
+#| fig-cap: "Retest correlation by interval on independently completed forms. Points are correlations of within-age normal scores at each whole-month interval with at least 15 pairs (area proportional to the number of pairs); curves are the fitted r0 · φ^interval where at least four intervals have 30 or more pairs. No curve is drawn for American English WS, where the extrapolation is too imprecise to be useful."
+#| fig-height: 4.2
+PANEL <- c("Norwegian WG" = "Norwegian WG", "Norwegian WS" = "Norwegian WS", "English (American) WS" = "American English WS")
+gp <- bind_rows(cl$retest_gap %>% filter(instrument == nor), cl$ws_gaps) %>% filter(forms == "independent") %>%
+  mutate(measure = recode(measure, "Production" = "Production (same form)"), panel = factor(PANEL[instrument], levels = PANEL))
+curve_par <- bind_rows(
+  rti(nor) %>% filter(stat %in% c("r0_comp", "phi_comp", "r0_prod", "phi_prod")) %>% separate(stat, c("par", "m")) %>%
+    transmute(panel = sample, measure = ifelse(m == "comp", "Comprehension", "Production (same form)"), par, estimate),
+  cl$ws_curves %>% filter(forms == "independent", stat %in% c("r0", "phi")) %>% transmute(panel = sample, measure = "Production (WS form)", par = stat, estimate)) %>%
+  pivot_wider(names_from = par, values_from = estimate) %>% filter(!is.na(r0), panel != ews)
+curves <- curve_par %>% group_by(panel, measure) %>% reframe(gap = seq(0, 12, 0.25), r = r0 * phi^gap) %>%
+  mutate(panel = factor(PANEL[panel], levels = PANEL))
+ggplot(gp %>% filter(gap <= 12), aes(gap, r, colour = measure)) +
+  geom_line(data = curves, linewidth = 0.7, alpha = 0.8) + geom_point(aes(size = n), alpha = 0.85) +
+  facet_wrap(~panel, nrow = 1) + scale_colour_manual(values = COL) + scale_size_area(max_size = 3.5, guide = "none") +
+  scale_x_continuous(breaks = seq(0, 12, 3)) + coord_cartesian(ylim = c(0.3, 1)) +
+  labs(x = "Interval between tests (months)", y = "Retest correlation")
+```
+
+- **Same children, same occasions: comprehension is more stable at every age.** In the `r rti(nor)$n_children[1]` Norwegian WG children the advantage one to two months apart is `r rage_ci(nor, "diff", "8-11")` at 8–11 months, `r rage_ci(nor, "diff", "12-14")` at 12–14 and `r rage_ci(nor, "diff", "15-17")` at 15–17 (@tbl-norwegian). At one month, pooled over ages, the correlations are `r f2(gapr(nor, "Comprehension", 1))` and `r f2(gapr(nor, "Production", 1))`; extrapolated to a zero interval, `r est(rti(nor), "r0_comp")` and `r est(rti(nor), "r0_prod")` (@fig-gap). As in the Thal cohort, some of this is production being a small count: `r pct(rti(nor)$prod_zero_t1[1])` of first tests in these pairs have no words produced.
+- **The gap closes with age.** Production's stability rises from `r f2(rage(nor, "prod", "8-11"))` to `r f2(rage(nor, "prod", "15-17"))` across the WG age range while comprehension's rises from `r f2(rage(nor, "comp", "8-11"))` to `r f2(rage(nor, "comp", "15-17"))`.
+- **Toddler production on WS is as stable as comprehension at 15–17 months, no more.** Norwegian WS production one to two months apart is `r rage_ci(nws, "prod_ws", "18-20")` at 18–20 months, `r rage_ci(nws, "prod_ws", "21-24")` at 21–24 and `r rage_ci(nws, "prod_ws", "25+")` after that. Its zero-interval value is `r est(nwc, "r0")`, against `r est(rti(nor), "r0_comp")` for WG comprehension pooled over the whole WG age range; that pooled figure is pulled down by the youngest infants.
+
+The French (Québécois) WG pairs (`r rti("French (Quebecois) WG")$n_children[1]` children, a bilingual sample, median age `r rti("French (Quebecois) WG")$median_age1[1]` months) are too few to say anything: the short-interval difference is `r est(rti("French (Quebecois) WG"), "diff_short")`.
+
+### What the updated-form datasets show {#sec-updated}
+
+These are not reliability estimates (@sec-forms), because carrying a form forward builds in agreement between occasions. They are reported so the reader can see what was set aside.
+
+```{r tbl-updated}
+#| tbl-cap: "Correlations between occasions in datasets where the second form appears to be an update of the first. Short interval is 1–3 months. Not interpretable as test–retest reliability."
+bind_rows(lapply(c(ox, jp), function(s) { d <- rtu(s)
+  tibble(Instrument = s, Children = d$n_children[1], Pairs = d$n_pairs[1], `Median age at first test` = d$median_age1[1],
+         `Comprehension, short` = est(d, "r_comp_short"), `Production, short` = est(d, "r_prod_short"), `Difference` = est(d, "diff_short")) })) %>% kable()
+```
+
+In the Japanese data comprehension is again the more stable score. In the British Oxford CDI data, the only dataset here with both measures past 20 months, the ordering reverses with age: for pairs one to four months apart the difference is `r rage_ci(ox, "diff", "15-17", "1-4 months", "updated")` at 15–17 months, `r rage_ci(ox, "diff", "18-20", "1-4 months", "updated")` at 18–20 and `r rage_ci(ox, "diff", "21-24", "1-4 months", "updated")` at 21–24. That would fit the CDI's design assumption that parents lose track of comprehension after about 18 months, but it cannot be taken as evidence: the forms are updates, the reviewing agent found the 21–24-month difference to depend on a handful of children with large drops between forms, and comprehension is approaching the form's ceiling at these ages (median child credited with `r pct(cl$ceiling$comp_median[cl$ceiling$instrument == ox & cl$ceiling$age_bin == "21-24"])` of the words at 21–24 months; `r pct(cl$ceiling$comp_over95[cl$ceiling$instrument == ox & cl$ceiling$age_bin == "25+"])` of children above 95% after 24 months). The two Smith WS datasets give one-month production correlations of `r f2(gapr(ews, "Production (WS form)", 1, "updated"))`, similar to Norwegian's independent `r f2(gapr(nws, "Production (WS form)", 1))`.
 
 ## So, is production more reliable? {#sec-answer}
 
 | Sense of "reliable" | Verdict |
 |---|---|
-| Internal consistency of the sum score | Essentially no difference: both at or near ceiling among same-age children (about .99 in English) |
-| IRT reliability at 8–15 months | Comprehension higher; production limited by its floor |
-| IRT reliability at 16–18 months | Small difference (comprehension .99, production .98) |
-| Retest stability, first test before 15 months | Comprehension higher in American English, Norwegian and Japanese (by .07–.26); no difference on the Oxford CDI at 12–14 months (few pairs) |
-| Retest stability, first test at 15–17 months | Mixed: comprehension higher in Norwegian (by .11), equal on the Oxford CDI |
-| Retest stability, first test at 18 months or later | Production higher (by about .06–.14 on the Oxford CDI) |
-| Stability of each score at the ages it is normally used | Production on WS is somewhat higher (one-month r ≈ .93–.94, r0 ≈ .98–1.0) than comprehension on infant forms (one-month r ≈ .8–.9, r0 ≈ .85–.92); at 1–4-month intervals the two overlap (.82–.91 against .78–.89) |
+| Internal consistency of the sum score (KR-20, split-half) | No real difference: both at or near ceiling among same-age children (about .99 in English) |
+| Rank-based or IRT reliability, 8–15 months | Comprehension higher; production limited by its floor |
+| IRT reliability, 16–18 months | Small difference (comprehension .99, production .98) |
+| Retest stability, same children, 8–14 months | Comprehension higher (by .07 in American English at 13 months, .10–.26 in Norwegian); partly because production is a small count |
+| Retest stability, same children, 15–17 months | Comprehension slightly higher (Norwegian, .06) |
+| Retest stability, same children, 18 months and later | Unknown: no independently completed comprehension forms |
+| Toddler production (WS, 18+ months) against infant comprehension | Production somewhat more stable than comprehension before 15 months (about .9 against .82–.84 in Norwegian); no more stable than comprehension at 15–17 months (.93) |
 
-The statement "production is more reliable than comprehension" is true as a comparison of WS production in toddlers with WG comprehension in infants, and true for same-age children from about 18 months. It is false for same-age children in the WG age range. Chapter 4 of the Wordbank book supports it only through item discrimination parameters, which do not determine score reliability.
+"Production is more reliable than comprehension" is not supported as a statement about same-age children at any age that can be tested here. It holds only as a comparison between toddler production and comprehension in the first 14 months or so, and there the difference is modest. Chapter 4 of the Wordbank book supports the claim only through item discrimination parameters, which do not determine score reliability.
 
 ## What a human should check {#sec-check}
 
 These are the choices and weak points most likely to change the conclusions.
 
-1. **One cohort carries the English infant result.** The 13→16-month comparison is the Thal cohort only, at one interval. I know nothing about how that study recruited or instructed parents beyond what is in Wordbank.
-2. **One instrument carries the "production wins after 18 months" result.** Only the British Oxford CDI has both measures with retest data past 18 months (`r rt$n_children[rt$sample == ox][1]` children). The bins behind the reversal hold `r rage(ox, "prod", "18-20", "n_bin")` and `r rage(ox, "prod", "21-24", "n_bin")` pairs.
-3. **Retest mixes error with real change.** The zero-interval extrapolation assumes a constant monthly stability and constant reliability across ages, and pools datasets that supply different intervals. Treat r0 values as rough; the raw short-interval correlations are safer.
-4. **Reporter bias is untouched.** Every metric here counts a consistently generous or strict parent as reliable. The prediction analysis in @sec-validity is the only validity evidence, and it shares the reporter.
-5. **Exclusions were automated.** The corrupt-data rule (profile correlation below .5) and the choice to keep bilingual samples were mine. Wordbank's `longitudinal` flag was not used; repeat testing is detected from `child_id`.
-6. **The 2PL fits are shaky** (@sec-irt). Conclusions rest on sum scores and the Rasch model, which agree.
-7. **Same-day pairs in the Smith WS data** (`r en$same_day_summary["n"]` pairs with identical test dates, `r sprintf("%.0f%%", 100 * en$same_day_summary["identical_scores"])` with identical scores, r = `r f2(en$same_day_summary["r"])`) were left out of the retest curve because I could not tell whether they are duplicate entries, two reporters, or paper and electronic versions. If they are two reporters they are valuable inter-rater data.
-8. **Published benchmarks were not consulted.** I did not compare these values with the reliabilities reported in the CDI technical manual.
-9. **Ages are whole months,** so "one month apart" can be anything from a few days to two months.
+1. **The updated-form classification is an inference.** It rests on the item-loss pattern in @tbl-forms, with a 50% cutoff. If the Floccia, Smith or Tsuji studies in fact used blank forms, their results (@sec-updated) should be folded back in, and the Oxford CDI would then suggest that production overtakes comprehension after 18 months. Someone who knows those studies should confirm.
+2. **Two cohorts carry the retest comparison:** Thal (American English, one interval, 13→16 months) and the `r rti(nor)$n_children[1]` Norwegian WG children. I know nothing about how either study instructed parents beyond what is in Wordbank.
+3. **The floor confound is only partly resolved.** Matching comprehension to production's count (@tbl-thal) removes about half of comprehension's advantage at 13 months. I did not run the same check in Norwegian.
+4. **Nothing here tests comprehension after about 18 months.** The CDI's rationale for dropping comprehension on WS is untested, neither confirmed nor contradicted.
+5. **Retest mixes error with real change.** The zero-interval extrapolation assumes a constant monthly stability and constant reliability across ages. Treat r0 values as rough; the short-interval correlations by age are safer.
+6. **Reporter bias is untouched.** Every metric here counts a consistently generous or strict parent as reliable. The prediction analysis in @sec-validity is the only validity evidence, and it shares the reporter.
+7. **Exclusions were automated.** The corrupt-data rule (profile correlation below .5) and the choice to keep bilingual samples were mine. Wordbank's `longitudinal` flag was not used; repeat testing is detected from `child_id`.
+8. **The 2PL fits are shaky** (@sec-irt). Conclusions rest on sum scores and the Rasch model, which agree.
+9. **Same-day pairs in the Smith WS data** (`r en$same_day_summary["n"]` pairs with identical test dates, `r pct(en$same_day_summary["identical_scores"])` with identical scores, r = `r f2(en$same_day_summary["r"])`) are unexplained: duplicate entries, two reporters, or paper and electronic versions. If they are two reporters they are valuable inter-rater data.
+10. **Published benchmarks were not consulted.** I did not compare these values with the reliabilities reported in the CDI technical manual.
+11. **Ages are whole months,** so "one month apart" can be anything from a few days to two months.
 
 ## Ideas for taking this further {#sec-next}
 
+- **Ask the contributors.** A one-line question to the Floccia, Smith and Tsuji labs about whether parents updated earlier forms would settle item 1 above, and Wordbank could record the answer as a dataset field.
 - **An external criterion.** Link Wordbank children to looking-while-listening data in Peekbank and ask whether comprehension or production correlates better with processing measures at the same age. This is the only route to the bias question.
-- **Separate error from change properly.** The Norwegian WG and Oxford CDI children have three or more waves; a quasi-simplex or latent state–trait model would estimate reliability and stability separately for each measure, with age-varying reliability, in place of the exponential extrapolation used here.
-- **Item-level retest agreement.** Compare κ per word for "understands" and "says" at short intervals, and ask which word classes drive comprehension's occasion error.
-- **Two reporters.** Find datasets where two caregivers completed forms for the same child.
-- **More languages past 18 months.** The other Oxford CDI adaptations (Spanish, Polish, French, Italian, German) have cross-sectional data here but too little retest data; any longitudinal additions would test the reversal directly.
+- **Separate error from change properly.** The Norwegian WG children have three or more waves; a quasi-simplex or latent state–trait model would estimate reliability and stability separately for each measure, with age-varying reliability, in place of the exponential extrapolation used here.
+- **Item-level retest agreement.** Compare κ per word for "understands" and "says" at short intervals, and ask which word classes drive each measure's occasion error.
+- **Comprehension past 18 months.** Any dataset with independently completed Oxford-style forms at two time points after 18 months would test the CDI's design assumption directly.
 
 ## Appendix {#sec-appendix}
 
-**Estimators.** KR-20 and split-half use item and total variances pooled within age month. IRT models were fitted with `mirt` (EAP scores; Rasch with free latent variance, and 2PL). Marginal reliability within age uses the within-age variance of the EAP scores. Retest correlations use rank-based normal scores computed within age month over each instrument's full sample (months with fewer than 30 administrations are dropped). Simulation tests in `tests/test_functions.R` check that each estimator recovers a known reliability.
+**Estimators.** KR-20 and split-half use item and total variances pooled within age month. IRT models were fitted with `mirt` (EAP scores; Rasch with free latent variance, and 2PL). Marginal reliability within age uses the within-age variance of the EAP scores. Retest correlations use rank-based normal scores computed within age month over each instrument's full sample (months with fewer than 30 administrations are dropped). Simulation tests in `tests/test_functions.R` check that each estimator recovers a known reliability and that the updated-form classifier separates simulated fresh and carried-forward forms.
 
 ```{r tbl-age-bins}
-#| tbl-cap: "Short-interval (1–4 month) retest correlations by age at first test, as plotted in the first figure, with the number of pairs, children and the median interval in each cell."
-ra %>% mutate(Measure = measure_label[measure], age_bin = factor(age_bin, levels = AGE_LABELS)) %>% arrange(sample, age_bin, Measure) %>%
-  transmute(Instrument = sample, `Age at first test` = age_bin, Measure, r = sprintf("%.2f [%.2f, %.2f]", estimate, lo, hi),
+#| tbl-cap: "Retest correlations by age at first test on independently completed forms, for both interval windows, with the number of pairs and children and the median interval in each cell."
+ra %>% filter(forms == "independent", measure != "diff") %>% mutate(Measure = measure_label[measure], age_bin = factor(age_bin, levels = AGE_LABELS)) %>%
+  arrange(sample, window, age_bin, Measure) %>%
+  transmute(Instrument = sample, Interval = window, `Age at first test` = age_bin, Measure, r = sprintf("%.2f [%.2f, %.2f]", estimate, lo, hi),
             Pairs = n_bin, Children = kids_bin, `Median interval (months)` = median_gap) %>% kable()
 ```
 
 ```{r tbl-dropped}
 #| tbl-cap: "Datasets dropped by the automatic corrupt-data rule, and instruments skipped."
-bind_rows(cl$logs %>% filter(grepl("dropped", step)) %>% transmute(Instrument = instrument, Note = sub("^.*\\(dropped: (.*)\\)$", "dropped \\1", step)),
+bind_rows(cl$logs %>% filter(grepl("^item data not corrupt \\(dropped", step)) %>% transmute(Instrument = instrument, Note = sub("^.*\\(dropped: (.*)\\)$", "dropped \\1", step)),
           cl$skipped %>% transmute(Instrument = instrument, Note = paste("skipped:", reason))) %>% kable()
 ```
 
@@ -346,7 +378,7 @@ bind_rows(cl$logs %>% filter(grepl("dropped", step)) %>% transmute(Instrument = 
 #| tbl-cap: "Within-age reliability for every instrument: KR-20 of the sum score and Rasch marginal reliability, for comprehension (C) and production (P)."
 wide %>% arrange(language, form) %>%
   transmute(Language = language, Form = form, n, Items = k, Ages = paste0(age_min, "–", age_max),
-            `P at floor` = sprintf("%.0f%%", 100 * prop_floor_Production),
+            `P at floor` = pct(prop_floor_Production),
             `KR-20 C` = f3(alpha_within_Comprehension), `KR-20 P` = f3(alpha_within_Production),
             `Rasch C` = f3(rxx_within_Comprehension), `Rasch P` = f3(rxx_within_Production)) %>% kable(align = "llrrrrrrrr")
 ```

@@ -65,4 +65,23 @@ test_that("normal scores are standard normal within age and NA for sparse ages",
   expect_equal(mean(z[1:500]), 0, tolerance = 1e-6)
   expect_true(all(is.na(z[501:502])))
 })
+test_that("updated (carried-forward) forms are told apart from independent ones", {
+  n <- 300; k <- 200
+  th <- rnorm(n); d <- rnorm(k, 0, 1.5)
+  t1 <- sim_rasch(th, d)
+  indep <- sim_rasch(th + 0.8, d)                 # fresh form at the second test
+  upd <- t1 | sim_rasch(th + 0.8, d)              # previous form with additions
+  M <- rbind(t1, indep, t1, upd)
+  pairs <- tibble(row1 = c(1:n, 2 * n + 1:n), row2 = c(n + 1:n, 3 * n + 1:n), gap = 3,
+                  dataset1 = rep(c("fresh", "carried"), each = n))
+  cl <- classify_retest_datasets(pairs, M)
+  expect_equal(cl$forms[cl$dataset == "fresh"], "independent")
+  expect_equal(cl$forms[cl$dataset == "carried"], "updated")
+})
+
+test_that("rank-based split-half is lower than Pearson when most children are at floor", {
+  th <- rnorm(2000, -4, 1)
+  M <- sim_rasch(th, rnorm(150, 0, 1.5))
+  expect_lt(split_half(M, n_splits = 20, method = "spearman"), split_half(M, n_splits = 20))
+})
 cat("all tests passed\n")
