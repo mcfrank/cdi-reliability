@@ -1,0 +1,7 @@
+data/
+*.html
+*_files/
+.quarto/
+.Rhistory
+.DS_Store
+Rplots.pdf
