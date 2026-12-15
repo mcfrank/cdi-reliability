@@ -95,4 +95,13 @@ test_that("partial scores remove dataset and age confounds and recover a known c
   b <- boot_subjects(d[1:600, ] %>% mutate(x = x[1:600], y = y[1:600]), function(s) c(r = cor(partial_scores(s$x, s), partial_scores(s$y, s))), "sim", n_boot = 200)
   expect_true(b$lo < 0.5 && b$hi > 0.5)
 })
+test_that("within-age correlation recovers a known value that pooling over ages inflates", {
+  n <- 6000; age <- rep(8:18, length.out = n)
+  u <- rnorm(n); v <- 0.5 * u + sqrt(0.75) * rnorm(n)                # true same-age r = .5
+  x <- u + age; y <- v + age
+  expect_gt(cor(x, y), 0.8)
+  expect_equal(within_cor(x, y, age), 0.5, tolerance = 0.06)
+  expect_equal(within_cor(exp(x), y, age, "spearman"), within_cor(x, y, age, "spearman"))   # ranks ignore the scale
+  expect_equal(within_cor(x, y, age, "spearman"), 6 / pi * asin(0.25), tolerance = 0.06)     # bivariate-normal rho for r = .5
+})
 cat("all tests passed\n")

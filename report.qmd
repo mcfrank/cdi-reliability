@@ -33,7 +33,7 @@ Numbers come from Wordbank `r readRDS("results/english.rds")$version`, a conveni
 
 ```{r setup}
 suppressMessages({library(dplyr); library(tidyr); library(ggplot2); library(knitr)})
-en <- readRDS("results/english.rds"); cl <- readRDS("results/crossling.rds"); pk <- readRDS("results/peekbank.rds")
+en <- readRDS("results/english.rds"); cl <- readRDS("results/crossling.rds"); pk <- readRDS("results/peekbank.rds"); ov <- readRDS("results/overlap.rds")
 
 # Colour follows the measure everywhere. Palette checked with the dataviz
 # skill's validator (colour-vision-deficiency separation, lightness, chroma).
@@ -360,6 +360,47 @@ bind_rows(lapply(c(ox, jp), function(s) { d <- rtu(s)
 
 In the Japanese data comprehension is again the more stable score. In the British Oxford CDI data, the only dataset here with both measures past 20 months, the ordering reverses with age: for pairs one to four months apart the difference is `r rage_ci(ox, "diff", "15-17", "1-4 months", "updated")` at 15–17 months, `r rage_ci(ox, "diff", "18-20", "1-4 months", "updated")` at 18–20 and `r rage_ci(ox, "diff", "21-24", "1-4 months", "updated")` at 21–24. That would fit the CDI's design assumption that parents lose track of comprehension after about 18 months, but it cannot be taken as evidence: the forms are updates, the reviewing agent found the 21–24-month difference to depend on a handful of children with large drops between forms, and comprehension is approaching the form's ceiling at these ages (median child credited with `r pct(cl$ceiling$comp_median[cl$ceiling$instrument == ox & cl$ceiling$age_bin == "21-24"])` of the words at 21–24 months; `r pct(cl$ceiling$comp_over95[cl$ceiling$instrument == ox & cl$ceiling$age_bin == "25+"])` of children above 95% after 24 months). The two Smith WS datasets give one-month production correlations of `r f2(gapr(ews, "Production (WS form)", 1, "updated"))`, similar to Norwegian's independent `r f2(gapr(nws, "Production (WS form)", 1))`.
 
+## How related are the two scores? {#sec-overlap}
+
+```{r}
+ob <- ov$by_instrument; oa <- ov$english_by_age
+oe <- ob[ob$instrument == "English (American) WG", ]; oy <- ob[ob$age_max <= 20, ]; oo <- ob[ob$age_max > 20, ]
+od <- ov$english_by_dataset; od$norming <- grepl("^Marchman_Norming", od$dataset)
+onorm <- function(a, col) paste(f2(sort(od[[col]][od$norming & od$age == a])), collapse = " and ")
+thal16 <- od[od$dataset == "Thal" & od$age == 16, ]
+oage <- function(a, col = "rho") oa[[col]][oa$age == a]
+ci2 <- function(d, st) sprintf("%.2f [%.2f, %.2f]", d[[st]], d[[paste0(st, "_lo")]], d[[paste0(st, "_hi")]])
+```
+
+Among same-age children, comprehension and production from the same form correlate at about `r sprintf("%.1f", mean(ob$r))`, in American English and on average across `r nrow(ob)` forms in `r n_distinct(ob$language)` languages (@tbl-overlap).
+
+```{r tbl-overlap}
+#| tbl-cap: "Correlation between comprehension and production sum scores from the same form. Columns 2–3 hold age constant (within age month); the pooled column does not. The last column correlates production with words understood but not said. English has 95% bootstrap intervals over children; the other rows are unweighted means over forms."
+avg <- function(d, lbl) tibble(Sample = lbl, `Same age (Pearson)` = f2(mean(d$r)), `Same age (Spearman)` = f2(mean(d$rho)), `Pooled over ages` = f2(mean(d$pooled_r)), `Production with understood-not-said (Spearman)` = f2(mean(d$rho_only)))
+bind_rows(
+  tibble(Sample = sprintf("American English WG (n = %s)", format(oe$n, big.mark = ",")), `Same age (Pearson)` = ci2(oe, "r"), `Same age (Spearman)` = ci2(oe, "rho"),
+         `Pooled over ages` = f2(oe$pooled_r), `Production with understood-not-said (Spearman)` = ci2(oe, "rho_only")),
+  avg(ob, sprintf("All %d forms", nrow(ob))), avg(oy, sprintf("%d forms ending by 20 months", nrow(oy))), avg(oo, sprintf("%d forms going past 20 months", nrow(oo)))) %>% kable()
+```
+
+```{r fig-overlap}
+#| fig-cap: "American English WG: rank correlation of production with comprehension (filled) and with words understood but not said (open), within each age month. Bars are 95% intervals from resampling children."
+#| fig-height: 3.6
+bind_rows(oa %>% transmute(age, est = rho, lo, hi, with = "All words understood"),
+          oa %>% transmute(age, est = rho_only, lo = only_lo, hi = only_hi, with = "Words understood but not said")) %>%
+  ggplot(aes(age, est, shape = with)) + geom_hline(yintercept = 0, colour = "grey60", linewidth = 0.4) +
+  geom_linerange(aes(ymin = lo, ymax = hi), position = position_dodge(width = 0.4), colour = "grey45", linewidth = 0.6) +
+  geom_point(position = position_dodge(width = 0.4), size = 2.6, colour = "grey20", fill = "white") +
+  scale_shape_manual(values = c(16, 21)) + scale_x_continuous(breaks = 8:18) +
+  labs(x = "Age (months)", y = "Rank correlation with production")
+```
+
+- **Age.** In English the rank correlation is `r f2(oage(8))` at 8 months and `r f2(oage(18))` at 18 months, with a dip to `r f2(oage(16))` at 16 months (@fig-overlap). The dip reflects which studies contribute: the Thal cohort supplies `r thal16$n` of the `r oage(16, "n")` children at that age and has a correlation of `r f2(thal16$rho)`, against `r onorm(16, "rho")` in the two norming samples. The low early values partly reflect the floor: `r pct(oage(8, "prod_zero"))` of 8-month-olds produce no words.
+- **Across forms** the rank correlation runs from `r f2(min(ob$rho))` (`r ob$instrument[which.min(ob$rho)]`) to `r f2(max(ob$rho))` (`r ob$instrument[which.max(ob$rho)]`). Forms that go past 20 months give higher values than infant forms. All forms are listed in @tbl-overlap-all.
+- **Part of the correlation is built in,** because every word a child says also counts as understood. Correlating production with words understood *but not said* gives `r f2(oe$rho_only)` in English, and about zero at 16–18 months. The abrupt fall at 16 months in @fig-overlap is also partly the Thal cohort; in the two norming samples the decline is more gradual (`r onorm(14, "rho_only")` at 14 months, `r onorm(16, "rho_only")` at 16, `r onorm(18, "rho_only")` at 18). That version errs in the other direction, since each word a child starts to say leaves the count, so it should not be read as the corrected value.
+
+In English both scores have internal consistency near .99 (@sec-internal), so error from the choice of words cannot explain a correlation this low. The two scores overlap but are far from interchangeable, which is why each one's reliability has to be judged separately. Some of the gap will be occasion error, which internal consistency does not count.
+
 ## So, is production more reliable? {#sec-answer}
 
 | Sense of "reliable" | Verdict |
@@ -418,6 +459,13 @@ pk$by_dataset %>% transmute(Dataset = dataset, Children = children, Ages = sprin
   `No words produced` = pct(prod_zero), `Accuracy ~ comp` = f2(r_comp_acc), `Accuracy ~ prod` = f2(r_prod_acc), `Speed ~ comp` = f2(r_comp_rt), `Speed ~ prod` = f2(r_prod_rt)) %>% kable(align = "lrrrrrrrr")
 ```
 
+```{r tbl-overlap-all}
+#| tbl-cap: "Same-age correlation between comprehension and production for every form, ordered by the rank correlation (95% bootstrap intervals over children)."
+ob %>% arrange(rho) %>% transmute(Form = instrument, N = n, Ages = paste0(age_min, "–", age_max), `No words produced` = pct(prod_zero),
+  Pearson = sprintf("%.2f [%.2f, %.2f]", r, r_lo, r_hi), Spearman = sprintf("%.2f [%.2f, %.2f]", rho, rho_lo, rho_hi), `With understood-not-said` = f2(rho_only)) %>%
+  kable(format.args = list(big.mark = ","), align = "lrrrrrr")
+```
+
 ```{r tbl-dropped}
 #| tbl-cap: "Datasets dropped by the automatic corrupt-data rule, and instruments skipped."
 bind_rows(cl$logs %>% filter(grepl("^item data not corrupt \\(dropped", step)) %>% transmute(Instrument = instrument, Note = sub("^.*\\(dropped: (.*)\\)$", "dropped \\1", step)),
@@ -433,4 +481,4 @@ wide %>% arrange(language, form) %>%
             `Rasch C` = f3(rxx_within_Comprehension), `Rasch P` = f3(rxx_within_Production)) %>% kable(align = "llrrrrrrrr")
 ```
 
-Code: `R/pull_data.R` and `R/pull_peekbank.R` (data), `R/functions.R` (estimators), `R/01_english.R`, `R/02_crossling.R`, `R/03_peekbank.R`; results cached in `results/`. Peekbank release `r pk$release`. Data version `r en$version`; English results computed `r format(en$made, "%Y-%m-%d")`, cross-linguistic results `r format(cl$made, "%Y-%m-%d")`.
+Code: `R/pull_data.R` and `R/pull_peekbank.R` (data), `R/functions.R` (estimators), `R/01_english.R`, `R/02_crossling.R`, `R/03_peekbank.R`, `R/04_overlap.R`; results cached in `results/`. Peekbank release `r pk$release`. Data version `r en$version`; English results computed `r format(en$made, "%Y-%m-%d")`, cross-linguistic results `r format(cl$made, "%Y-%m-%d")`.

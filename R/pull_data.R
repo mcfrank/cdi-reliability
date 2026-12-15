@@ -43,6 +43,13 @@ admins <- get_administration_data(filter_age = FALSE, include_demographic_info =
 items <- get_item_data(version = WB_VERSION)
 saveRDS(list(instruments = instruments, admins = admins, version = WB_VERSION), "data/_common.rds")
 
+# data_ids of administrations with any recorded health condition, which
+# load_instrument() excludes. Only the ids are kept, not the conditions.
+health <- get_administration_data(filter_age = FALSE, include_health_conditions = TRUE, version = WB_VERSION)
+has_condition <- vapply(health$health_conditions, function(x) if (is.data.frame(x)) nrow(x) > 0 else length(x) > 0 && !all(is.na(x)), logical(1))
+saveRDS(as.numeric(health$data_id[has_condition]), "data/_health.rds")
+message(sum(has_condition), " administrations with a recorded health condition")
+
 # Default: every WG-type instrument (comprehension + production), plus WS for the
 # languages used as production retest benchmarks.
 WS_LANGS <- c("English (American)", "Norwegian", "Spanish (Mexican)")

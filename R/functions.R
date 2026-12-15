@@ -169,6 +169,13 @@ boot_children <- function(pairs, stat, n_boot = 1000) {
 
 ci <- function(x) quantile(x, c(0.025, 0.975), na.rm = TRUE, names = FALSE)
 
+# Correlation of two scores among same-group (same-age) children: both are
+# centred within group, or first ranked within group for method = "spearman".
+within_cor <- function(x, y, g, method = c("pearson", "spearman")) {
+  if (match.arg(method) == "spearman") { x <- ave(x, g, FUN = rank); y <- ave(y, g, FUN = rank) }
+  cor(center_within(x, g), center_within(y, g))
+}
+
 # ---- data loading and exclusions ---------------------------------------------
 
 # Load one cached instrument (see R/pull_data.R) and apply the exclusions used
