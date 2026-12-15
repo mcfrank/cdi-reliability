@@ -3,7 +3,8 @@
 # Writes results/peekbank.rds (aggregates only).   Rscript R/03_peekbank.R
 #
 # Inputs:
-#  - data/_peekbank_cdi.rds   CDI summary scores from Peekbank 2026.1 (R/pull_peekbank.R)
+#  - data/_peekbank_cdi.rds   CDI summary scores from Peekbank 2026.1, with the WG
+#    production scores that release lacks for adams_marchman_2018 (R/pull_peekbank.R)
 #  - 1_d_sub.Rds / 1_d_trial.Rds from langcog/peekbank-development (the eLife
 #    processing-speed paper's pipeline, same release): per-administration and
 #    per-trial LWL accuracy (proportion target looking, 200-4000 ms) and
@@ -38,7 +39,8 @@ wg <- by_occasion(wg_s); ws <- by_occasion(ws_s)
 MIN_TRIALS <- 8                              # an accuracy score needs at least eight trials
 wg <- filter(wg, n_trials >= MIN_TRIALS); ws <- filter(ws, n_trials >= MIN_TRIALS)
 paired <- wg %>% filter(!is.na(comp), !is.na(prod))          # both scores from the same form
-comp_only <- wg %>% filter(!is.na(comp), is.na(prod))
+stopifnot(nrow(paired) == nrow(wg))
+ADAMS <- "adams_marchman_2018"               # two CDIs per child and far more LWL trials than the rest
 
 raw_res <- function(x, d) if (n_distinct(d$dataset) > 1) residuals(lm(x ~ dataset * age, data = d)) else residuals(lm(x ~ age, data = d))
 
@@ -65,7 +67,9 @@ young <- paired %>% filter(age < 17); old <- paired %>% filter(age >= 17)
 paired_res <- bind_rows(
   boot_subjects(paired, paired_stat, "All ages (6-21 months)"),
   boot_subjects(young, paired_stat, "Under 17 months"),
-  boot_subjects(old, paired_stat, "17-21 months"))
+  boot_subjects(old, paired_stat, "17-21 months"),
+  boot_subjects(filter(paired, dataset != ADAMS), paired_stat, "Without adams_marchman_2018"),
+  boot_subjects(filter(paired, dataset == ADAMS), paired_stat, "adams_marchman_2018 only"))
 
 # Per-dataset correlations (age partialled within dataset), no intervals: small n.
 by_dataset <- paired %>% group_by(dataset) %>% group_modify(~{
@@ -74,15 +78,13 @@ by_dataset <- paired %>% group_by(dataset) %>% group_modify(~{
          prod_zero = mean(d$prod == 0), comp_median = median(d$comp), prod_median = median(d$prod),
          r_comp_acc = st["r_comp_acc"], r_prod_acc = st["r_prod_acc"], r_comp_rt = st["r_comp_log_rt"], r_prod_rt = st["r_prod_log_rt"]) }) %>% ungroup()
 
-# Production on WS (different, mostly older sessions) and comprehension-only WG sessions.
+# Production on WS (different, mostly older sessions).
 ws_res <- bind_rows(
   boot_subjects(ws, single_stat("prod"), "WS production, all ages"),
   boot_subjects(ws %>% filter(age < 22), single_stat("prod"), "WS production, under 22 months"),
   boot_subjects(ws %>% filter(age >= 22), single_stat("prod"), "WS production, 22 months and older"))
-comp_only_res <- boot_subjects(comp_only, single_stat("comp"), "WG comprehension only (adams_marchman_2018)")
-other_sets <- bind_rows(
-  ws %>% group_by(dataset) %>% summarise(form = "WS (production)", n = n(), children = n_distinct(subject_id), age_min = min(age), age_max = max(age), .groups = "drop"),
-  comp_only %>% group_by(dataset) %>% summarise(form = "WG (comprehension only)", n = n(), children = n_distinct(subject_id), age_min = min(age), age_max = max(age), .groups = "drop"))
+other_sets <- ws %>% group_by(dataset) %>%
+  summarise(form = "WS (production)", n = n(), children = n_distinct(subject_id), age_min = min(age), age_max = max(age), .groups = "drop")
 
 # How reliable is the criterion itself? Split-half reliability of LWL accuracy
 # (random halves of each session's trials), age and dataset partialled.
@@ -96,11 +98,12 @@ lwl_rel <- function(d, sessions, n_splits = 50) {
     spearman_brown(cor(partial_scores(h$h1, h), partial_scores(h$h2, h)))
   }, numeric(1)))
 }
-criterion_reliability <- tibble(sample = c("WG paired occasions", "WS occasions", "WG comprehension only"),
-                                split_half = c(lwl_rel(paired, wg_s), lwl_rel(ws, ws_s), lwl_rel(comp_only, wg_s)))
+criterion_reliability <- tibble(sample = c("WG paired occasions", "WS occasions", "adams_marchman_2018 only", "Without adams_marchman_2018"),
+                                split_half = c(lwl_rel(paired, wg_s), lwl_rel(ws, ws_s), lwl_rel(filter(paired, dataset == ADAMS), wg_s),
+                                               lwl_rel(filter(paired, dataset != ADAMS), wg_s)))
 
 saveRDS(list(release = pb$release, made = Sys.time(),
-             paired = paired_res, by_dataset = by_dataset, ws = ws_res, comp_only = comp_only_res, other_sets = other_sets,
+             paired = paired_res, by_dataset = by_dataset, ws = ws_res, other_sets = other_sets,
              criterion_reliability = criterion_reliability,
              n = c(paired = nrow(paired), paired_children = n_distinct(paired$subject_id), ws = nrow(ws), ws_children = n_distinct(ws$subject_id),
                    paired_median_age = median(paired$age), paired_median_trials = median(paired$n_trials), paired_prod_zero = mean(paired$prod == 0),

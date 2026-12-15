@@ -28,7 +28,7 @@ occasions are not retest reliabilities. `classify_retest_datasets()` in
 | `R/functions.R` | Estimators (KR-20, split-half, IRT marginal reliability, retest curves, bootstrap) and the shared loading/exclusion function. |
 | `R/01_english.R` | American English analyses -> `results/english.rds` (~20 min; IRT fits are cached in `data/`). |
 | `R/02_crossling.R` | Every WG-type instrument in every language, plus WS production benchmarks -> `results/crossling.rds` (~10 min). |
-| `R/pull_peekbank.R` | Pulls CDI summary scores and the administration table from Peekbank release 2026.1 (Redivis) into `data/`. No lab identifiers are kept. |
+| `R/pull_peekbank.R` | Pulls CDI summary scores and the administration table from Peekbank release 2026.1 (Redivis) into `data/`, and adds the WG production scores that release lacks for `adams_marchman_2018` from the lab's raw file ([Adams_2019_CDIs.xlsx](https://osf.io/download/2dpn6/), public on OSF; set `ADAMS_CDI` to its path). No lab identifiers are kept. |
 | `R/03_peekbank.R` | External validity: comprehension and production against looking-while-listening accuracy and speed -> `results/peekbank.rds` (~2 min). Reads the processed LWL files from a local clone of `langcog/peekbank-development` (`cached_intermediates/1_d_sub.Rds`, `1_d_trial.Rds`); set `PEEKBANK_DEV` to that folder if it is not at `~/Projects/peekbank/peekbank-development/cached_intermediates`. |
 | `R/04_overlap.R` | Same-age correlation between comprehension and production on every instrument -> `results/overlap.rds`. Run after `R/02_crossling.R`, which defines the instrument list. |
 | `tests/test_functions.R` | Simulation tests: each estimator must recover a reliability known by construction. |
@@ -47,7 +47,7 @@ quarto render report.qmd
 ```
 
 R packages: `wordbankr` (>= 2.0, with the `redivis` client), `dplyr`, `tidyr`, `mirt`,
-`ggplot2`, `knitr`, `testthat`. If the machine has an `renv` autoloader that interferes,
+`ggplot2`, `knitr`, `readxl`, `peekbankr`, `testthat`. If the machine has an `renv` autoloader that interferes,
 prefix commands with `RENV_CONFIG_AUTOLOADER_ENABLED=FALSE`.
 
 ## Data and privacy
