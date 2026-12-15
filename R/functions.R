@@ -257,3 +257,22 @@ classify_retest_datasets <- function(pairs, M, max_gap = 6, min_words = 20, min_
     summarise(pairs_checked = n(), zero_loss = mean(lost == 0), loss_rate = sum(lost) / sum(n1), .groups = "drop") %>%
     mutate(forms = case_when(pairs_checked < min_pairs ~ "too few pairs to tell", zero_loss >= cutoff ~ "updated", TRUE ~ "independent"))
 }
+
+# ---- external validity (Peekbank) --------------------------------------------
+# Scores for a partial correlation that holds dataset and age constant: x is
+# turned into normal scores within dataset (so skew and dataset differences in
+# level or procedure drop out) and age is then regressed out, with a separate
+# slope per dataset. `d` needs columns dataset and age, one row per element of x.
+partial_scores <- function(x, d) {
+  z <- ave(x, d$dataset, FUN = function(v) qnorm((rank(v) - 0.5) / length(v)))
+  if (n_distinct(d$dataset) > 1) residuals(lm(z ~ dataset * age, data = d)) else residuals(lm(z ~ age, data = d))
+}
+# Percentile bootstrap over children (column subject_id) for a statistic
+# `stat(d)` that returns a named numeric vector.
+boot_subjects <- function(d, stat, label, n_boot = 2000) {
+  by_s <- split(seq_len(nrow(d)), d$subject_id); est <- stat(d)
+  b <- matrix(vapply(seq_len(n_boot), function(i) tryCatch(stat(d[unlist(by_s[sample(length(by_s), replace = TRUE)], use.names = FALSE), ]), error = function(e) est * NA), est),
+              ncol = length(est), byrow = TRUE)
+  tibble(sample = label, stat = names(est), estimate = est, lo = apply(b, 2, quantile, .025, na.rm = TRUE), hi = apply(b, 2, quantile, .975, na.rm = TRUE),
+         n = nrow(d), n_rt = sum(!is.na(d$log_rt)), children = n_distinct(d$subject_id), datasets = n_distinct(d$dataset))
+}

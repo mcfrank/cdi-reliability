@@ -84,4 +84,15 @@ test_that("rank-based split-half is lower than Pearson when most children are at
   M <- sim_rasch(th, rnorm(150, 0, 1.5))
   expect_lt(split_half(M, n_splits = 20, method = "spearman"), split_half(M, n_splits = 20))
 })
+test_that("partial scores remove dataset and age confounds and recover a known correlation", {
+  n <- 3000
+  d <- tibble(dataset = rep(c("a", "b", "c"), each = n / 3), age = runif(n, 12, 20), subject_id = seq_len(n), log_rt = 0)
+  shift <- c(a = 0, b = 5, c = -3)[d$dataset]
+  u <- rnorm(n); v <- 0.5 * u + sqrt(1 - 0.25) * rnorm(n)        # true partial r = .5
+  x <- u + 0.6 * d$age + shift; y <- v + 0.9 * d$age - shift       # age and dataset inflate the raw r
+  expect_gt(abs(cor(x, y) - 0.5), 0.2)                             # the raw correlation is badly confounded
+  expect_equal(cor(partial_scores(x, d), partial_scores(y, d)), 0.5, tolerance = 0.05)
+  b <- boot_subjects(d[1:600, ] %>% mutate(x = x[1:600], y = y[1:600]), function(s) c(r = cor(partial_scores(s$x, s), partial_scores(s$y, s))), "sim", n_boot = 200)
+  expect_true(b$lo < 0.5 && b$hi > 0.5)
+})
 cat("all tests passed\n")

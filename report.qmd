@@ -33,7 +33,7 @@ Numbers come from Wordbank `r readRDS("results/english.rds")$version`, a conveni
 
 ```{r setup}
 suppressMessages({library(dplyr); library(tidyr); library(ggplot2); library(knitr)})
-en <- readRDS("results/english.rds"); cl <- readRDS("results/crossling.rds")
+en <- readRDS("results/english.rds"); cl <- readRDS("results/crossling.rds"); pk <- readRDS("results/peekbank.rds")
 
 # Colour follows the measure everywhere. Palette checked with the dataviz
 # skill's validator (colour-vision-deficiency separation, lightness, chroma).
@@ -69,6 +69,7 @@ rt <- cl$retest; rti <- function(s) rt[rt$sample == s & rt$forms == "independent
 nor <- "Norwegian WG"; nws <- "Norwegian WS"; ox <- "English (British) Oxford CDI"; jp <- "Japanese WG"; ews <- "English (American) WS"
 ft <- cl$form_types; ftz <- function(d) ft$zero_loss[ft$dataset == d][1]
 nwc <- cl$ws_curves[cl$ws_curves$sample == nws & cl$ws_curves$forms == "independent", ]
+pall <- "All ages (6-21 months)"; pyoung <- "Under 17 months"; pold <- "17-21 months"; pws <- "WS production, all ages"
 gapr <- function(inst, meas, g, forms = "independent") { d <- bind_rows(cl$retest_gap, cl$ws_gaps); d$r[d$instrument == inst & d$measure == meas & d$gap == g & d$forms == forms][1] }
 wide <- cl$internal %>% select(instrument, language, form, n, k, age_min, age_max, measure, prop_floor, alpha_within, rxx_within) %>%
   pivot_wider(names_from = measure, values_from = c(prop_floor, alpha_within, rxx_within))
@@ -84,7 +85,7 @@ ci_n <- cl$internal %>% filter(measure == "Comprehension")
 3. **Comprehension is the more stable score over time at the ages that can be tested** (@fig-crossover). In the one large American English cohort, tested at 13 and 16 months, the retest correlation is `r est(en$wg_retest, "comp_sum", thal)` for comprehension and `r est(en$wg_retest, "prod_sum", thal)` for production. In Norwegian, one to two months apart, comprehension leads by `r f2(rage(nor, "diff", "8-11"))` at 8–11 months, `r f2(rage(nor, "diff", "12-14"))` at 12–14 and `r f2(rage(nor, "diff", "15-17"))` at 15–17. Part of the gap is that production is a much smaller count at these ages (@sec-retest).
 4. **Toddler production is not more stable than comprehension at its best.** Norwegian WS production, one to two months apart, correlates `r f2(rage(nws, "prod_ws", "18-20"))` to `r f2(rage(nws, "prod_ws", "21-24"))` from 18 months. Norwegian comprehension correlates `r f2(rage(nor, "comp", "15-17"))` at 15–17 months and `r f2(min(rage(nor, "comp", "8-11"), rage(nor, "comp", "12-14")))`–`r f2(max(rage(nor, "comp", "8-11"), rage(nor, "comp", "12-14")))` before that. So the one sense in which the usual claim holds is that production after 18 months is somewhat more stable than comprehension before 15 months.
 5. **Four longitudinal datasets cannot be used for retest reliability,** including the only one with comprehension past 20 months (the British Oxford CDI). In them the second form is an update of the first: words ticked earlier are almost never unticked (@sec-forms). Whether comprehension becomes less reliable after 18 months, as the CDI's design assumes, is untested here.
-6. **Comprehension is not noise.** At 13 months it predicts production at 28 months as well as 13-month production does (r = `r f2(pt(en$prediction, "r_comp13"))` against `r f2(pt(en$prediction, "r_prod13"))`), and adds to it (@sec-validity).
+6. **Comprehension is as valid as production, on the evidence available.** At 13 months it predicts production at 28 months as well as 13-month production does (r = `r f2(pt(en$prediction, "r_comp13"))` against `r f2(pt(en$prediction, "r_prod13"))`), and adds to it (@sec-validity). Against an external criterion that involves no parent report, looking-while-listening in Peekbank, the two scores from the same form do equally and modestly: with age and dataset held constant, accuracy correlates `r est(pk$paired, "r_comp_acc", pall)` with comprehension and `r est(pk$paired, "r_prod_acc", pall)` with production (@sec-peekbank).
 
 A defensible replacement for the usual claim: *"Parent-reported comprehension and production are both highly internally consistent. Up to about 18 months comprehension is at least as stable over time as production; there is no good evidence either way after that."*
 
@@ -238,7 +239,48 @@ tibble(Predictor = c("WG comprehension (r)", "WG production (r)", "Production al
   kable()
 ```
 
-In these `r en$n_prediction` children, comprehension predicts 28-month production about as well as production does at both ages (the difference at 13 months is `r est(p, "diff13")`), and adding comprehension to production raises R² by `r est(p, "r2_gain13")` at 13 months and `r est(p, "r2_gain16")` at 16 months. Comprehension and production correlate only `r f2(pt(p, "r_comp13_prod13"))` with each other at 13 months, so they are far from redundant. A parent's general tendency to tick boxes could contribute to all of these correlations, so this is evidence that comprehension scores contain child-level signal, not proof that they are unbiased.
+In these `r en$n_prediction` children, comprehension predicts 28-month production about as well as production does at both ages (the difference at 13 months is `r est(p, "diff13")`), and adding comprehension to production raises R² by `r est(p, "r2_gain13")` at 13 months and `r est(p, "r2_gain16")` at 16 months. Comprehension and production correlate only `r f2(pt(p, "r_comp13_prod13"))` with each other at 13 months, so they are far from redundant. A parent's general tendency to tick boxes could contribute to all of these correlations, so this is evidence that comprehension scores contain child-level signal, not proof that they are unbiased. The next section uses a criterion that does not have that problem.
+
+### An external criterion: looking-while-listening {#sec-peekbank}
+
+Peekbank records children's eye movements in looking-while-listening (LWL) tasks, and for many children the contributing lab also supplied CDI summary scores. LWL performance involves no parent report, so it is a criterion that reporter bias cannot inflate. If comprehension scores were mostly parental generosity, they should relate to LWL less well than production scores from the same form.
+
+I used Peekbank release `r pk$release` and the LWL measures computed for the lab's processing-speed paper (langcog/peekbank-development): accuracy is the proportion of target looking from 200 to 4,000 ms after word onset, and speed is the log latency of the first distractor-to-target shift. Each LWL session is paired with the child's CDI from within one month, sessions that share a CDI are averaged, and a child needs at least `r pk$n["min_trials"]` LWL trials. `r pk$n["paired_children"]` children in `r nrow(pk$by_dataset)` American English datasets have WG comprehension and WG production from the same form (one CDI each, `r pk$n["paired_sessions"]` LWL sessions, median age `r round(pk$n["paired_median_age"])` months). Correlations are computed on normal scores within dataset with age regressed out within dataset, and intervals come from resampling children.
+
+```{r fig-peekbank}
+#| fig-cap: "Correlation of CDI scores with looking-while-listening accuracy and speed (faster = higher), holding dataset and age constant. Bars are 95% intervals from resampling children. Comprehension and 'Production (same form)' come from the same WG forms and children; WS production is from different, mostly older visits."
+#| fig-height: 3.8
+pd2 <- bind_rows(
+  pk$paired %>% filter(grepl("^r_(comp|prod)_(acc|log_rt)$", stat)) %>% mutate(measure = ifelse(grepl("comp", stat), "Comprehension", "Production (same form)")),
+  pk$ws %>% filter(sample == pws) %>% mutate(measure = "Production (WS form)", sample = "WS")) %>%
+  mutate(lwl = factor(ifelse(grepl("acc$", stat), "LWL accuracy", "LWL speed"), levels = c("LWL accuracy", "LWL speed")),
+         sample = factor(sample, levels = rev(c(pall, pyoung, pold, "WS")),
+                         labels = rev(c("WG, all ages (6-21 mo)", "WG, under 17 mo", "WG, 17-21 mo", "WS (17-32 mo)"))),
+         measure = factor(measure, levels = names(COL)))
+ggplot(pd2, aes(estimate, sample, colour = measure)) + geom_vline(xintercept = 0, colour = "grey60", linewidth = 0.4) +
+  geom_linerange(aes(xmin = lo, xmax = hi), position = position_dodge(width = 0.5), linewidth = 0.6, alpha = 0.7) +
+  geom_point(position = position_dodge(width = 0.5), size = 2.4) + facet_wrap(~lwl) + scale_colour_manual(values = COL) +
+  labs(x = "Partial correlation with CDI score", y = NULL)
+```
+
+```{r tbl-peekbank}
+#| tbl-cap: "Partial correlations (dataset and age held constant) between CDI scores and LWL performance for children with both WG scores. β is the standardised coefficient when comprehension and production are entered together. 95% bootstrap intervals over children."
+prow <- function(lbl, st) tibble(Statistic = lbl, `All ages` = est(pk$paired, st, pall), `Under 17 months` = est(pk$paired, st, pyoung), `17–21 months` = est(pk$paired, st, pold))
+bind_rows(
+  tibble(Statistic = "Children", `All ages` = as.character(pk$paired$children[pk$paired$sample == pall][1]),
+         `Under 17 months` = as.character(pk$paired$children[pk$paired$sample == pyoung][1]), `17–21 months` = as.character(pk$paired$children[pk$paired$sample == pold][1])),
+  prow("Accuracy with comprehension", "r_comp_acc"), prow("Accuracy with production", "r_prod_acc"), prow("Difference (comprehension − production)", "diff_acc"),
+  prow("Accuracy: β comprehension", "beta_comp_acc"), prow("Accuracy: β production", "beta_prod_acc"),
+  prow("Speed with comprehension", "r_comp_log_rt"), prow("Speed with production", "r_prod_log_rt"), prow("Difference (comprehension − production)", "diff_log_rt"),
+  prow("Comprehension with production", "r_comp_prod")) %>% kable()
+```
+
+- **The two scores relate to LWL equally.** Accuracy correlates `r est(pk$paired, "r_comp_acc", pall)` with comprehension and `r est(pk$paired, "r_prod_acc", pall)` with production; the difference is `r est(pk$paired, "diff_acc", pall)`. For speed the correlations are `r est(pk$paired, "r_comp_log_rt", pall)` and `r est(pk$paired, "r_prod_log_rt", pall)`. Neither score is reliably the better predictor at any age, and under 17 months the point estimates favour comprehension (@tbl-peekbank).
+- **Both correlations are small, and the criterion is the main reason.** The split-half reliability of LWL accuracy for these children, with age and dataset held constant, is only `r f2(pk$criterion_reliability$split_half[1])`, so no predictor could correlate much above `r f2(sqrt(pk$criterion_reliability$split_half[1]))` with it. That also makes the comparison imprecise: a difference of about .1 in either direction cannot be excluded.
+- **WS production relates to LWL somewhat more strongly** (accuracy `r est(pk$ws, "r_prod_acc", pws)`, speed `r est(pk$ws, "r_prod_log_rt", pws)`; `r pk$n["ws"]` CDIs from `r pk$n["ws_children"]` children). Those are different and mostly older visits in which the LWL score itself is more reliable (`r f2(pk$criterion_reliability$split_half[2])`), so this is not a like-for-like comparison with comprehension. Dividing each correlation by the square root of the criterion's reliability gives roughly `r f2(pt(pk$paired, "r_comp_acc", pall) / sqrt(pk$criterion_reliability$split_half[1]))` for WG comprehension, `r f2(pt(pk$paired, "r_prod_acc", pall) / sqrt(pk$criterion_reliability$split_half[1]))` for WG production and `r f2(pt(pk$ws, "r_prod_acc", pws) / sqrt(pk$criterion_reliability$split_half[2]))` for WS production; treat those as rough.
+- **One dataset has WG comprehension without WG production** (adams_marchman_2018; `r pk$comp_only$n[1]` CDIs from `r pk$comp_only$children[1]` children at 13–19 months, with many more LWL trials per visit, so accuracy has a split-half reliability of `r f2(pk$criterion_reliability$split_half[3])`). There comprehension correlates `r est(pk$comp_only, "r_comp_acc")` with accuracy and `r est(pk$comp_only, "r_comp_log_rt")` with speed. There is no production score to compare it with.
+
+So on a criterion that shares no reporter with the CDI, comprehension holds up as well as production from the same form. That is evidence against the idea that comprehension scores are mostly reporter bias, within the limits of a noisy criterion.
 
 ## Other languages {#sec-crossling}
 
@@ -328,6 +370,7 @@ In the Japanese data comprehension is again the more stable score. In the Britis
 | Retest stability, same children, 8–14 months | Comprehension higher (by .07 in American English at 13 months, .10–.26 in Norwegian); partly because production is a small count |
 | Retest stability, same children, 15–17 months | Comprehension slightly higher (Norwegian, .06) |
 | Retest stability, same children, 18 months and later | Unknown: no independently completed comprehension forms |
+| Validity against looking-while-listening, same WG form | No difference: both about .1 with accuracy and speed (noisy criterion) |
 | Toddler production (WS, 18+ months) against infant comprehension | Production somewhat more stable than comprehension before 15 months (about .9 against .82–.84 in Norwegian); no more stable than comprehension at 15–17 months (.93) |
 
 "Production is more reliable than comprehension" is not supported as a statement about same-age children at any age that can be tested here. It holds only as a comparison between toddler production and comprehension in the first 14 months or so, and there the difference is modest. Chapter 4 of the Wordbank book supports the claim only through item discrimination parameters, which do not determine score reliability.
@@ -341,7 +384,7 @@ These are the choices and weak points most likely to change the conclusions.
 3. **The floor confound is only partly resolved.** Matching comprehension to production's count (@tbl-thal) removes about half of comprehension's advantage at 13 months. I did not run the same check in Norwegian.
 4. **Nothing here tests comprehension after about 18 months.** The CDI's rationale for dropping comprehension on WS is untested, neither confirmed nor contradicted.
 5. **Retest mixes error with real change.** The zero-interval extrapolation assumes a constant monthly stability and constant reliability across ages. Treat r0 values as rough; the short-interval correlations by age are safer.
-6. **Reporter bias is untouched.** Every metric here counts a consistently generous or strict parent as reliable. The prediction analysis in @sec-validity is the only validity evidence, and it shares the reporter.
+6. **Reporter bias is only partly addressed.** The reliability metrics count a consistently generous or strict parent as reliable. The Peekbank comparison (@sec-peekbank) is the only evidence free of that problem, and its criterion is so noisy (split-half reliability `r f2(pk$criterion_reliability$split_half[1])`) that it can rule out only large differences between the scores. It uses CDI summary scores as entered in Peekbank; for one dataset (adams_marchman_2018) those are known to disagree with the Wordbank copies of the same administrations for reasons not yet explained, and that dataset supplies the comprehension-only result. The per-dataset correlations in the appendix vary a lot, and one small verb-focused dataset is negative for both scores.
 7. **Exclusions were automated.** The corrupt-data rule (profile correlation below .5) and the choice to keep bilingual samples were mine. Wordbank's `longitudinal` flag was not used; repeat testing is detected from `child_id`.
 8. **The 2PL fits are shaky** (@sec-irt). Conclusions rest on sum scores and the Rasch model, which agree.
 9. **Same-day pairs in the Smith WS data** (`r en$same_day_summary["n"]` pairs with identical test dates, `r pct(en$same_day_summary["identical_scores"])` with identical scores, r = `r f2(en$same_day_summary["r"])`) are unexplained: duplicate entries, two reporters, or paper and electronic versions. If they are two reporters they are valuable inter-rater data.
@@ -351,7 +394,8 @@ These are the choices and weak points most likely to change the conclusions.
 ## Ideas for taking this further {#sec-next}
 
 - **Ask the contributors.** A one-line question to the Floccia, Smith and Tsuji labs about whether parents updated earlier forms would settle item 1 above, and Wordbank could record the answer as a dataset field.
-- **An external criterion.** Link Wordbank children to looking-while-listening data in Peekbank and ask whether comprehension or production correlates better with processing measures at the same age. This is the only route to the bias question.
+- **A sharper external criterion.** The Peekbank comparison is limited by the reliability of a single LWL session. Aggregating sessions within child, restricting to sessions with many trials, or using item-level links (does the child look more accurately at the specific words the parent says they understand?) would give a much more sensitive test. The item-level version needs the Wordbank child-level link, since Peekbank holds only summary scores.
+- **Other languages in Peekbank.** Dutch, Norwegian and Mexican Spanish datasets there also have WG comprehension and production; they were not in the processed LWL file used here.
 - **Separate error from change properly.** The Norwegian WG children have three or more waves; a quasi-simplex or latent state–trait model would estimate reliability and stability separately for each measure, with age-varying reliability, in place of the exponential extrapolation used here.
 - **Item-level retest agreement.** Compare κ per word for "understands" and "says" at short intervals, and ask which word classes drive each measure's occasion error.
 - **Comprehension past 18 months.** Any dataset with independently completed Oxford-style forms at two time points after 18 months would test the CDI's design assumption directly.
@@ -366,6 +410,12 @@ ra %>% filter(forms == "independent", measure != "diff") %>% mutate(Measure = me
   arrange(sample, window, age_bin, Measure) %>%
   transmute(Instrument = sample, Interval = window, `Age at first test` = age_bin, Measure, r = sprintf("%.2f [%.2f, %.2f]", estimate, lo, hi),
             Pairs = n_bin, Children = kids_bin, `Median interval (months)` = median_gap) %>% kable()
+```
+
+```{r tbl-peekbank-datasets}
+#| tbl-cap: "Peekbank datasets with both WG scores: children, ages, LWL trials per child, and within-dataset partial correlations (age held constant) of each CDI score with LWL accuracy and speed. No intervals are given; most are small samples."
+pk$by_dataset %>% transmute(Dataset = dataset, Children = children, Ages = sprintf("%.0f–%.0f", age_min, age_max), `Median trials` = median_trials,
+  `No words produced` = pct(prod_zero), `Accuracy ~ comp` = f2(r_comp_acc), `Accuracy ~ prod` = f2(r_prod_acc), `Speed ~ comp` = f2(r_comp_rt), `Speed ~ prod` = f2(r_prod_rt)) %>% kable(align = "lrrrrrrrr")
 ```
 
 ```{r tbl-dropped}
@@ -383,4 +433,4 @@ wide %>% arrange(language, form) %>%
             `Rasch C` = f3(rxx_within_Comprehension), `Rasch P` = f3(rxx_within_Production)) %>% kable(align = "llrrrrrrrr")
 ```
 
-Code: `R/pull_data.R` (data), `R/functions.R` (estimators), `R/01_english.R`, `R/02_crossling.R`; results cached in `results/`. Data version `r en$version`; English results computed `r format(en$made, "%Y-%m-%d")`, cross-linguistic results `r format(cl$made, "%Y-%m-%d")`.
+Code: `R/pull_data.R` and `R/pull_peekbank.R` (data), `R/functions.R` (estimators), `R/01_english.R`, `R/02_crossling.R`, `R/03_peekbank.R`; results cached in `results/`. Peekbank release `r pk$release`. Data version `r en$version`; English results computed `r format(en$made, "%Y-%m-%d")`, cross-linguistic results `r format(cl$made, "%Y-%m-%d")`.

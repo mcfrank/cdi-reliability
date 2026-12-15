@@ -28,6 +28,8 @@ occasions are not retest reliabilities. `classify_retest_datasets()` in
 | `R/functions.R` | Estimators (KR-20, split-half, IRT marginal reliability, retest curves, bootstrap) and the shared loading/exclusion function. |
 | `R/01_english.R` | American English analyses -> `results/english.rds` (~20 min; IRT fits are cached in `data/`). |
 | `R/02_crossling.R` | Every WG-type instrument in every language, plus WS production benchmarks -> `results/crossling.rds` (~10 min). |
+| `R/pull_peekbank.R` | Pulls CDI summary scores and the administration table from Peekbank release 2026.1 (Redivis) into `data/`. No lab identifiers are kept. |
+| `R/03_peekbank.R` | External validity: comprehension and production against looking-while-listening accuracy and speed -> `results/peekbank.rds` (~2 min). Reads the processed LWL files from a local clone of `langcog/peekbank-development` (`cached_intermediates/1_d_sub.Rds`, `1_d_trial.Rds`); set `PEEKBANK_DEV` to that folder if it is not at `~/Projects/peekbank/peekbank-development/cached_intermediates`. |
 | `tests/test_functions.R` | Simulation tests: each estimator must recover a reliability known by construction. |
 
 ## Reproduce
@@ -37,6 +39,8 @@ Rscript R/pull_data.R              # once; ~10 min
 Rscript tests/test_functions.R
 Rscript R/01_english.R
 Rscript R/02_crossling.R
+Rscript R/pull_peekbank.R          # once
+Rscript R/03_peekbank.R
 quarto render report.qmd
 ```
 
