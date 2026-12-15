@@ -63,3 +63,12 @@ versions, so nothing here should be joined to another version by `child_id`.
 - Retest correlations use within-age normal scores, on independently completed forms
   only; zero-interval reliability is extrapolated with r(gap) = r0 * phi^gap where
   enough intervals exist.
+
+## Published copy
+
+<https://mcfrank.quarto.pub/is-parent-reported-production-more-reliable-than-comprehension-706b/>
+(public to anyone with the link). To update it at the same address, which is recorded in `_publish.yml`:
+
+```bash
+quarto publish quarto-pub report.qmd --no-prompt
+```

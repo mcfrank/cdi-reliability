@@ -1,0 +1,4 @@
+- source: report.qmd
+  quarto-pub:
+    - id: c3fcc64e-428f-46f2-a29b-bd001d124ff3
+      url: https://mcfrank.quarto.pub/is-parent-reported-production-more-reliable-than-comprehension-706b
